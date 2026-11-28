@@ -1,0 +1,14 @@
+# données brutes Kaggle (re-téléchargeables)
+data/owid/
+data/vacc/
+data/tweets/
+data/tw2/
+data/tw3/
+out/
+# python / secrets
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
+.env
+# logs Kaggle
+*.log

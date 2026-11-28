@@ -1,0 +1,14 @@
+# Application (inférence locale)
+streamlit>=1.40
+plotly>=5.20
+langgraph>=1.0
+langchain-google-genai>=4.0
+torch>=2.2
+transformers>=4.45
+scikit-learn>=1.4
+joblib
+pandas>=2.0
+numpy
+# Outils de build / entraînement Kaggle
+kaggle>=1.7
+nbformat

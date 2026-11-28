@@ -1,0 +1,18 @@
+{
+  "id": "merouaabdi/epi-agent-lstm-admissions",
+  "title": "EPI Agent LSTM Admissions",
+  "code_file": "01_lstm_admissions.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [
+    "kalilurrahman/covid19-coronavirus-dataset-by-owid",
+    "gpreda/covid-world-vaccination-progress"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

@@ -1,0 +1,21 @@
+{
+  "id": "merouaabdi/epi-agent-decision-tree",
+  "title": "EPI Agent Decision Tree",
+  "code_file": "03_decision_tree_measures.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [
+    "kalilurrahman/covid19-coronavirus-dataset-by-owid",
+    "gpreda/covid-world-vaccination-progress"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "merouaabdi/epi-agent-lstm-admissions",
+    "merouaabdi/epi-agent-transformer-symptoms"
+  ],
+  "model_sources": []
+}

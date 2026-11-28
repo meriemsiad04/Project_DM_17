@@ -1,0 +1,61 @@
+{
+  "features": [
+    "forecast_pm_14d",
+    "adm_pm",
+    "growth_14d",
+    "risk_level",
+    "symptom_share_7d",
+    "vax_pct"
+  ],
+  "levels": {
+    "0": "Surveillance et hygiène de base",
+    "1": "Masque en lieux clos, télétravail conseillé",
+    "2": "Limitation des rassemblements, jauges réduites",
+    "3": "Restrictions fortes (couvre-feu, fermetures)"
+  },
+  "metrics": {
+    "depth": 6,
+    "cv_f1_macro": 0.4296230767038903,
+    "test_accuracy": 0.5313531353135313,
+    "test_f1_macro": 0.3708936430180878,
+    "baseline_majority_accuracy": 0.599009900990099,
+    "baseline_risk_only_accuracy": 0.16996699669966997,
+    "confusion_matrix": [
+      [
+        0,
+        3,
+        6,
+        0
+      ],
+      [
+        0,
+        88,
+        26,
+        0
+      ],
+      [
+        0,
+        138,
+        199,
+        26
+      ],
+      [
+        0,
+        4,
+        81,
+        35
+      ]
+    ],
+    "n_train": 1157,
+    "n_test": 606
+  },
+  "importances": {
+    "forecast_pm_14d": 0.05757951130931631,
+    "adm_pm": 0.04989842746436582,
+    "growth_14d": 0.4329735695170382,
+    "risk_level": 0.0,
+    "symptom_share_7d": 0.0,
+    "vax_pct": 0.45954849170927964
+  },
+  "rules": "|--- vax_pct <= 54.19\n|   |--- growth_14d <= 0.20\n|   |   |--- adm_pm <= 175.71\n|   |   |   |--- growth_14d <= -0.38\n|   |   |   |   |--- vax_pct <= 5.85\n|   |   |   |   |   |--- growth_14d <= -0.43\n|   |   |   |   |   |   |--- class: 3\n|   |   |   |   |   |--- growth_14d >  -0.43\n|   |   |   |   |   |   |--- class: 3\n|   |   |   |   |--- vax_pct >  5.85\n|   |   |   |   |   |--- class: 2\n|   |   |   |--- growth_14d >  -0.38\n|   |   |   |   |--- growth_14d <= -0.01\n|   |   |   |   |   |--- adm_pm <= 147.31\n|   |   |   |   |   |   |--- class: 2\n|   |   |   |   |   |--- adm_pm >  147.31\n|   |   |   |   |   |   |--- class: 3\n|   |   |   |   |--- growth_14d >  -0.01\n|   |   |   |   |   |--- symptom_share_7d <= 0.00\n|   |   |   |   |   |   |--- class: 1\n|   |   |   |   |   |--- symptom_share_7d >  0.00\n|   |   |   |   |   |   |--- class: 2\n|   |   |--- adm_pm >  175.71\n|   |   |   |--- growth_14d <= 0.12\n|   |   |   |   |--- adm_pm <= 204.86\n|   |   |   |   |   |--- class: 3\n|   |   |   |   |--- adm_pm >  204.86\n|   |   |   |   |   |--- class: 3\n|   |   |   |--- growth_14d >  0.12\n|   |   |   |   |--- class: 3\n|   |--- growth_14d >  0.20\n|   |   |--- forecast_pm_14d <= 188.52\n|   |   |   |--- adm_pm <= 56.01\n|   |   |   |   |--- adm_pm <= 25.41\n|   |   |   |   |   |--- growth_14d <= 0.74\n|   |   |   |   |   |   |--- class: 1\n|   |   |   |   |   |--- growth_14d >  0.74\n|   |   |   |   |   |   |--- class: 1\n|   |   |   |   |--- adm_pm >  25.41\n|   |   |   |   |   |--- class: 2\n|   |   |   |--- adm_pm >  56.01\n|   |   |   |   |--- growth_14d <= 0.31\n|   |   |   |   |   |--- class: 1\n|   |   |   |   |--- growth_14d >  0.31\n|   |   |   |   |   |--- class: 1\n|   |   |--- forecast_pm_14d >  188.52\n|   |   |   |--- class: 1\n|--- vax_pct >  54.19\n|   |--- class: 0\n"
+}
