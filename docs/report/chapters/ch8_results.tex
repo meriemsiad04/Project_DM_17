@@ -1,0 +1,207 @@
+\chapter{Experimental Results and Evaluation}
+\label{ch:results}
+
+This chapter reports what was measured, in the same order as the pipeline. All numbers come from the configuration files written by the Kaggle notebooks
+(\code{lstm\_config.json}, \code{transformer\_config.json}, \code{decision\_config.json}) and from the application itself.
+
+\section{Agent LSTM}
+\label{sec:lstm-eval}
+\subsection{Training behaviour}
+Figure~\ref{fig:lstm-train} shows the training loss decreasing steadily while the validation error reaches its minimum ($0.2356$) at epoch 16 and then plateaus, after which
+early stopping ended the run at epoch 24. The gap between the two curves, small at first, widens afterwards, which is the usual sign of the onset of over-fitting on a modest
+data set (8\,059 training windows).
+
+\fig[0.74\linewidth]{lstm_training.png}{LSTM training: Huber loss on the training set (left) and validation MAE of the log-variation (right). The dotted line marks the selected epoch.}{fig:lstm-train}
+
+\subsection{Comparison with the persistence baseline}
+Table~\ref{tab:lstm-res} compares the LSTM with the baseline that predicts no change ($\hat y = 0$). On the validation period the LSTM reduces the MAE of the log-variation from 0.355 to 0.236
+($-34\%$) and explains 45\% of the variance. On the test period, which starts in July 2022 and contains fewer countries and a different regime of reporting, the gain shrinks:
+MAE $0.256$ against $0.284$ ($-10\%$) and $\Rsq = 0.12$. The model is therefore better than doing nothing in both periods, but its advantage over naive persistence is modest on genuinely new data.
+
+\begin{table}[htbp]
+\centering\small
+\caption{LSTM versus persistence on the log-variation of admissions at 14 days (MAE and RMSE on the logarithmic scale; lower is better).}\label{tab:lstm-res}
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{Period} & \textbf{Model} & \textbf{MAE} & \textbf{RMSE} & \textbf{\Rsq} & \textbf{Windows} \\
+\midrule
+\multirow{2}{*}{Validation (H1 2022)} & LSTM & 0.236 & 0.317 & 0.453 & \multirow{2}{*}{2\,715} \\
+ & Persistence & 0.355 & 0.432 & $-0.011$ & \\
+\midrule
+\multirow{2}{*}{Test (from July 2022)} & LSTM & 0.256 & 0.325 & 0.121 & \multirow{2}{*}{5\,171} \\
+ & Persistence & 0.284 & 0.349 & $-0.012$ & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig[0.45\linewidth]{lstm_vs_baseline.png}{MAE of the LSTM against the persistence baseline on the validation and test periods.}{fig:lstm-base}
+
+A MAE of $0.256$ on the log scale corresponds to a typical multiplicative error of $e^{0.256} - 1 \approx 29\%$ on the forecast admissions, which is the uncertainty displayed in the application
+and quoted in the briefings. This is a useful reminder that a 14-day forecast is a rough guide, not a precise prediction.
+
+The \emph{direction accuracy} (whether the predicted change is above $+10\%$, below $-10\%$ or in between) is $68\%$ on validation and $51\%$ on test for the LSTM, against $14\%$ and $20\%$ for persistence,
+which by construction always predicts ``no change''; this comparison flatters the LSTM because the baseline can only be right when the true change is small, so we do not use it as headline evidence.
+
+\subsection{Forecasts in context}
+Figure~\ref{fig:lstm-fc} overlays the forecast (shifted to its target date) on the observed series for France and Germany. The forecast follows the main waves and turning points with a delay,
+and under-estimates sharp peaks, a typical behaviour of a model trained with a robust loss to forecast a log-variation. The vertical dotted lines separate training, validation and test.
+
+\fig[0.77\linewidth]{lstm_forecast.png}{Observed admissions and 14-day LSTM forecasts for France and Germany. Dotted vertical lines: start of validation (January 2022) and of test (July 2022).}{fig:lstm-fc}
+
+\subsection{Risk levels}
+Figure~\ref{fig:risk} shows how often each risk level occurs in the panel. The distribution follows the design of the thresholds: 6\,285 country-days are low, 5\,269 moderate, 2\,841 high
+and 1\,550 critical. The levels are a communication device built on top of the forecast; they have not been validated against an external definition of risk.
+
+\fig[0.45\linewidth]{risk_distribution.png}{Distribution of the LSTM risk levels over the 16\,560 country-days of the panel.}{fig:risk}
+
+\section{Agent Transformer}
+\subsection{Training}
+Three epochs were sufficient (Figure~\ref{fig:tr-train}): the training loss falls from 0.45 to 0.07 while the validation $F_1$ on weak labels rises from 0.57 (precision 0.47, recall 0.71) after the first epoch to
+0.73 after the second and stays at 0.71 after the third. We kept the final epoch rather than the best validation $F_1$ because the difference is within the noise of a validation set that contains only 21 positives.
+
+\fig[0.77\linewidth]{transformer_training.png}{DistilBERT fine-tuning: training loss (left) and validation precision, recall and $F_1$ on the weak labels (right).}{fig:tr-train}
+
+\subsection{Test results}
+Table~\ref{tab:tr-res} reports the two test sets.
+
+\begin{table}[htbp]
+\centering\small
+\caption{DistilBERT test results (positive class = personal symptom report).}\label{tab:tr-res}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Test set} & \textbf{n} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{$F_1$} \\
+\midrule
+Weak labels (held-out split) & 242 & 0.967 & 0.913 & 0.778 & 0.840 \\
+Hand-written (paraphrases + traps) & 50 & 0.880 & 0.769 & 1.000 & 0.870 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On the weak test the model agrees with the labelling function on 96.7\% of the tweets, with a precision of 0.91 and a recall of 0.78: it misses some positives, and rarely invents them. On the hand-written test it
+detects every one of the 20 genuine reports, including paraphrases that contain no term of the lexicon, which shows that it has learned something beyond the keywords, but it errs on 6 of the 30 negatives
+(precision $= 20/26 = 0.77$). Both test sets are small (the weak test contains only 27 positives and the hand-written one 20), so the confidence intervals are wide and the figures should be read as orders of magnitude.
+
+\subsection{Error analysis on the full corpus}
+Metrics on labelled data do not tell how the model behaves on the 410\,000 unlabelled tweets. We therefore inspected by hand the 20 tweets flagged with a probability above 0.5 in a random sample of 7\,614 tweets
+(0.26\% of the sample). About 8 of them are genuine first-hand symptom reports (for example ``Y'all, I'm experiencing shortness of breath and fever\dots'', ``Just my luck to come down with some sort of a virus.
+Bit of a runny nose, scratchy throat\dots''); the others are tweets about fear, advice requests, someone else's cough or jokes. The precision in the wild is therefore of the order of 40\%, much lower than on the test sets,
+because the test sets are enriched in positives while real data are not: with a prevalence of about $0.04$\% a classifier with 99.9\% specificity and 80\% recall still yields about three false positives for every true positive.
+
+\begin{keybox}[Reading the symptom signal]
+The signal should be interpreted as ``the proportion of tweets in which people talk about themselves in connection with symptoms''. Its absolute level (0.15--0.28\%) is dominated by false positives, but a
+\emph{relative} increase over several days remains informative if the false-positive rate is stable. This is why the application displays levels (low/medium/high relative to history) and not the raw percentage as a headline.
+\end{keybox}
+
+\subsection{A failure and its fix}
+The error analysis above was run twice. With the first version of the training set (without first-person negatives) only about 3 of 18 flagged tweets were genuine; the model's validation
+metrics were nevertheless excellent (accuracy 0.95--0.96 on the weak test and 0.95 on a 40-tweet hand-written set whose negatives were mostly news). The better version adds 1\,010 first-person tweets without symptoms to the negatives and
+10 such tweets to the hand-written test: the hand-written accuracy \emph{drops} from 0.95 to 0.88 --- because the test became harder, not because the model got worse --- while the quality of the flagged tweets in the wild roughly doubles.
+This illustrates that a test set built by the same people with the same blind spots as the training data can hide the most important failure.
+
+\fig[0.6\linewidth]{threshold_sensitivity.png}{Share of sampled tweets flagged as a function of the decision threshold (log scale). Raising the threshold from 0.5 to 0.8 divides the number of flagged tweets by two.}{fig:thr}
+
+\section{Agent Decision}
+\label{sec:tree-results}
+\subsection{Held-out countries}
+Table~\ref{tab:tree-res} gives the result on the 606 country-days of the countries left out of training.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Decision tree on held-out countries (606 country-days).}\label{tab:tree-res}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Metric} & \textbf{Tree (depth 6)} & \textbf{Majority-class baseline} \\
+\midrule
+Accuracy & 0.531 & 0.599 \\
+Macro-$F_1$ & 0.371 & $\approx 0.19$ \\
+Grouped CV macro-$F_1$ (5 folds, all data) & $0.430 \pm 0.094$ & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The tree is \emph{less accurate} than always predicting the majority level (0.53 against 0.60) but has a macro-$F_1$ about twice as high, because it
+sometimes recognises levels~1 and~3 while the baseline never does. Since the target classes are imbalanced and the cost of errors is not symmetric, we consider macro-$F_1$ the relevant metric,
+but the accuracy deficit means that the tree should not be presented as a reliable predictor. The confusion matrix (Figure~\ref{fig:tree-cm}) shows
+that most confusions are between adjacent levels (levels 2 and 1, levels 3 and 2), which is the natural direction of error for an ordinal target, and that level~0, with a handful of rows, is never predicted on held-out countries.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/tree_confusion.png}\caption{Confusion matrix.}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/tree_target_distribution.png}\caption{Class distribution of the training table.}\end{subfigure}
+\caption{Decision tree evaluation on held-out countries and class balance of the target.}\label{fig:tree-cm}
+\end{figure}
+
+\subsection{What drives the tree}
+Figure~\ref{fig:tree-imp} shows the feature importances: vaccination coverage (0.46) and predicted growth (0.43) account for 89\% of the impurity reduction; current and forecast admissions take
+about 5\% each; the risk level and the Twitter signal are never used. The role of vaccination is the most important finding about this agent. In 2020 it is zero everywhere and in 2021 it rises, so the tree
+partly learns \emph{the calendar}: ``no vaccination and falling admissions'' means ``spring 2020'', hence ``strong restrictions''. The decision agent
+reports this dependence in a caveat (Section~\ref{sec:wk-dec}) instead of hiding it.
+
+\fig[0.45\linewidth]{tree_importance.png}{Feature importances of the final decision tree. The symptom signal and the risk level are absent because they are never used in a split.}{fig:tree-imp}
+
+\subsection{Experiments with other feature sets}
+We tested whether the tree could do better with other inputs, using grouped five-fold cross-validation over all 1\,763 rows (Table~\ref{tab:tree-abl}; these runs used the first version of the symptom signal). Adding the case rate
+does not help; removing the risk level changes nothing; removing vaccination coverage costs about seven accuracy points (0.52 to 0.45) and four macro-$F_1$ points. No variant exceeds the majority-class accuracy of 0.531 on the pooled data. The limit is
+therefore the data (14 countries, three collection windows, a target set by policy rather than by epidemiology), not the choice of inputs.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Grouped cross-validation of tree variants (depth 6, minimum leaf 30). The majority-class accuracy of the pooled table is 0.531.}\label{tab:tree-abl}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Feature set} & \textbf{Accuracy} & \textbf{Macro-$F_1$} \\
+\midrule
+Six features of the agent (baseline) & 0.517 & 0.379 \\
++ case rate & 0.516 & 0.370 \\
+Without risk level, with case rate & 0.521 & 0.372 \\
+Without vaccination, with case rate & 0.452 & 0.342 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Demonstration cases against the observed policy}
+\label{sec:demo-cases}
+Table~\ref{tab:demo} compares the level recommended by the tree on the four cases of Chapter~\ref{ch:walkthrough} with the level observed in the stringency data. The four recommendations
+coincide with the observed level, but this must not be over-interpreted: three of the four dates fall inside the windows on which the tree was trained (the agreement is \emph{in-sample}), and the fourth
+(France, 2022) is correct mainly because a vaccination share above 54\% leads to level~0 in the tree. The table is a sanity check that the system behaves sensibly on familiar situations, not a validation.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Recommended level versus observed level on the demonstration cases.}\label{tab:demo}
+\begin{tabular}{llrrcc}
+\toprule
+\textbf{Country} & \textbf{Date} & \textbf{Stringency} & \textbf{Observed level} & \textbf{Recommended} & \textbf{In training windows} \\
+\midrule
+France & 2020-05-15 & 76.9 & 3 & 3 & yes \\
+Germany & 2020-10-05 & 49.5 & 1 & 1 & yes \\
+Italy & 2021-05-10 & 69.4 & 2 & 2 & yes \\
+France & 2022-03-01 & 29.9 & 0 & 0 & no \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{System-level evaluation}
+\subsection{Latency}
+A full analysis takes about 9\,s with live Gemini calls on a CPU-only machine, of which the first call also loads the models. The specialist agents themselves are fast (LSTM about 0.1\,s, tree about 0.5\,s); DistilBERT costs
+about 6\,s on the first call because of model loading and 280 live tweets, and much less afterwards. The two Gemini calls of the coordinator take a few seconds in total with the lite model.
+
+\subsection{Language-model faithfulness}
+We checked by reading the generated briefings (France 15 May 2020, Germany, Italy and the no-tweets case) that every number in the text appears in the reports; the briefings also reproduce
+the caveats (tree accuracy, dependence on vaccination, imputed signal) that the prompt asks for. This is a manual check on a handful of cases, not a systematic evaluation of hallucination. One limitation we noticed is that the language model sometimes
+repeats a figure in a way that is formally correct but easy to misread (for example the tree's accuracy of 53.1\% quoted next to a probability of 81.9\%, which a reader may confuse); the interface therefore keeps the raw
+reports one click away.
+
+\section{Summary of results}
+\begin{table}[htbp]
+\centering\small
+\caption{Summary of the three agents.}\label{tab:summary}
+\begin{tabular}{p{2.3cm}p{4.4cm}p{3.6cm}p{3.0cm}}
+\toprule
+\textbf{Agent} & \textbf{Headline result} & \textbf{Against baseline} & \textbf{Verdict} \\
+\midrule
+LSTM & Test MAE (log) 0.256, \Rsq\ 0.12 & Persistence 0.284 & Useful but modest \\
+Transformer & $F_1$ 0.84 (weak), accuracy 0.88 (hand-written) & Precision in the wild $\approx 40\%$ & Trend indicator only \\
+Decision tree & Held-out accuracy 0.53, macro-$F_1$ 0.37 & Majority: 0.60 / 0.19 & Weak, explainable \\
+\bottomrule
+\end{tabular}
+\end{table}

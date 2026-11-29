@@ -1,0 +1,201 @@
+% ============================================================================
+%  Project 17 - Modelling and Response to Viral Epidemics
+%  Technical report.  Build:  pdflatex main && bibtex main && pdflatex main && pdflatex main
+% ============================================================================
+\documentclass[10pt,a4paper,oneside]{report}
+
+% ---------------------------------------------------------------------------
+%  PLACEHOLDERS  (filled from the answers given by the authors)
+% ---------------------------------------------------------------------------
+\newcommand{\AuthorOne}{SIAD Meriem}
+\newcommand{\AuthorTwo}{ABDI Meroua}
+\newcommand{\AuthorThree}{AICHA}
+\newcommand{\Institution}{DATA MINING --- CS DEPARTMENT}
+\newcommand{\ReportTitle}{Modelling and Response to Viral Epidemics}
+\newcommand{\ReportSubtitle}{A multi-agent system combining an LSTM, a Transformer and a decision tree\\ for hospital-admission forecasting, social-media symptom signals\\ and barrier-measure recommendation}
+\newcommand{\ProjectNumber}{Project 17}
+\newcommand{\ReportDate}{November 2026}
+\newcommand{\RepoURL}{https://github.com/meriemsiad04/Project\_DM\_17}
+
+% ---------------------------------------------------------------------------
+%  PACKAGES
+% ---------------------------------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage{microtype}
+\usepackage[a4paper,top=2.0cm,bottom=2.0cm,left=2.1cm,right=2.1cm]{geometry}
+\usepackage{setspace}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{amsmath,amssymb}
+\usepackage[table]{xcolor}
+\usepackage{tcolorbox}
+\usepackage{listings}
+\usepackage{needspace}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\titleclass{\chapter}{straight}
+\titleformat{\chapter}[block]{\Large\bfseries\color{accent}}{\thechapter.}{0.5em}{}
+\titlespacing*{\chapter}{0pt}{14pt}{8pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.5em}{}
+\titlespacing*{\section}{0pt}{9pt}{4pt}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,shapes.geometric}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks,pdfusetitle]{hyperref}
+
+\setstretch{1.0}
+\setlength{\parskip}{0.25em}
+\setlength{\parindent}{0pt}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\setlist{itemsep=0.15em,topsep=0.3em}
+
+% colours
+\definecolor{accent}{HTML}{3B5BDB}
+\definecolor{accent2}{HTML}{E8590C}
+\definecolor{okgreen}{HTML}{2E9E5B}
+\definecolor{warnred}{HTML}{C0392B}
+\definecolor{boxbg}{HTML}{EEF2FF}
+\definecolor{codebg}{HTML}{F6F7F9}
+
+% header / footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\ProjectNumber{} --- \ReportTitle}
+\fancyhead[R]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% code listings
+\lstset{
+  basicstyle=\ttfamily\scriptsize, backgroundcolor=\color{codebg}, frame=single, rulecolor=\color{black!15},
+  numbers=left, numberstyle=\tiny\color{black!45}, numbersep=6pt, keywordstyle=\color{accent}\bfseries,
+  commentstyle=\color{okgreen!70!black}, stringstyle=\color{accent2}, breaklines=true, breakatwhitespace=false,
+  showstringspaces=false, tabsize=2, columns=fullflexible, keepspaces=true, xleftmargin=1.2em, framexleftmargin=1em,
+  captionpos=b
+}
+\lstdefinelanguage{pseudo}{morekeywords={for,each,if,else,return,while,in,then,end,do,function,input,output},sensitive=true}
+
+% boxes
+\newtcolorbox{keybox}[1][]{colback=boxbg,colframe=accent,fonttitle=\bfseries,title=#1,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+\newtcolorbox{warnbox}[1][Limitation]{colback=orange!8,colframe=accent2,fonttitle=\bfseries,title=#1,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+% screenshot macro: \shot[max height]{file}{caption}{label}
+\newcommand{\shot}[4][0.40\textheight]{%
+  \begin{figure}[htbp]\centering
+  \setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.4pt}\fcolorbox{black!25}{white}{\includegraphics[width=0.97\linewidth,height=#1,keepaspectratio]{screenshots/#2}}
+  \caption{#3}\label{#4}
+  \end{figure}}
+% figure macro: \fig[width]{file}{caption}{label}
+\newcommand{\fig}[4][0.70\linewidth]{%
+  \begin{figure}[htbp]\centering\includegraphics[width=#1]{figures/#2}\caption{#3}\label{#4}\end{figure}}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\Rsq}{R\textsuperscript{2}}
+
+\title{\ReportTitle}
+\author{\AuthorOne \and \AuthorTwo \and \AuthorThree}
+\date{\ReportDate}
+
+\begin{document}
+\pagenumbering{roman}
+
+% ============================================================================
+%  TITLE PAGE
+% ============================================================================
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{0.6cm}
+{\large\bfseries\textcolor{accent}{\Institution}\par}
+\vspace{0.4cm}
+\rule{\linewidth}{0.8pt}\par
+\vspace{2.2cm}
+{\large\scshape\ProjectNumber\par}
+\vspace{0.6cm}
+{\fontsize{26}{32}\selectfont\bfseries\ReportTitle\par}
+\vspace{0.8cm}
+{\large\itshape\ReportSubtitle\par}
+\vspace{1.6cm}
+\rule{0.35\linewidth}{0.5pt}\par
+\vspace{1.6cm}
+{\large Technical report and user documentation\par}
+\vspace{2.6cm}
+{\Large\bfseries Authors\par}
+\vspace{0.4cm}
+{\large
+\AuthorOne\\[0.2em]
+\AuthorTwo\\[0.2em]
+\AuthorThree\par}
+\vfill
+{\large\ReportDate\par}
+\vspace{0.4cm}
+{\small Source code: \url{\RepoURL}\par}
+\end{titlepage}
+
+% ============================================================================
+%  ABSTRACT
+% ============================================================================
+\section*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+Anticipating an epidemic wave requires combining slow but reliable indicators, such as hospital admissions, with fast but noisy
+ones, such as what people say about their own symptoms on social media. This report documents a complete system that does so
+for COVID-19. Three models are trained on Kaggle GPUs and wrapped as cooperating agents orchestrated with LangGraph:
+(i)~an \emph{LSTM agent} that reads the last 28 days of hospital admissions, case rates and vaccination coverage of a country and
+forecasts the variation of admissions 14 days ahead; (ii)~a \emph{Transformer agent}, a fine-tuned DistilBERT, that detects
+tweets in which a person describes their own symptoms and aggregates them into a daily signal; and (iii)~a \emph{decision-tree
+agent} that merges both reports with vaccination coverage to recommend one of four levels of barrier measures. A coordinator
+built on Google Gemini writes a briefing for decision makers, a neutral message for the public and a full trace of agent activity,
+and answers follow-up questions by routing them to the relevant agent. A Streamlit application exposes the whole pipeline.
+
+We report the results as measured, including the weak ones. The LSTM improves on a persistence baseline (test MAE of the
+log-variation $0.256$ versus $0.284$) but explains only $12\%$ of the variance after July 2022. The DistilBERT model reaches an
+$F_1$ of $0.84$ on its weak labels and $88\%$ accuracy on a hand-written 50-tweet test, yet only about 8 of 20 tweets it flags in the
+wild are genuine personal symptom reports. The decision tree, trained on only 1\,763 country-days, obtains an accuracy of $0.53$ on
+unseen countries, below the $0.60$ of a majority-class guess, although its macro-$F_1$ ($0.37$) is about twice that of the
+baseline. We discuss why, document the data problems we met (a tweet collection covering only seven weeks, collection gaps,
+deprecated LLM endpoints) and give guidance on how the system should and should not be used.
+
+\medskip
+\noindent\textbf{Keywords:} epidemic forecasting, LSTM, DistilBERT, weak supervision, decision tree, multi-agent systems, LangGraph, Gemini, Streamlit, COVID-19.
+
+\setcounter{tocdepth}{0}
+\tableofcontents
+
+% ============================================================================
+%  MAIN MATTER
+% ============================================================================
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/ch1_introduction}
+\input{chapters/ch2_background}
+\input{chapters/ch3_data}
+\input{chapters/ch4_methods}
+\input{chapters/ch5_architecture}
+\input{chapters/ch6_implementation}
+\input{chapters/ch7_walkthrough}
+\input{chapters/ch8_results}
+\input{chapters/ch9_limitations}
+\input{chapters/ch10_conclusion}
+
+\appendix
+\input{chapters/appendices}
+
+\bibliographystyle{plainnat}
+{\footnotesize\setlength{\bibsep}{1pt}
+\bibliography{references}}
+\addcontentsline{toc}{chapter}{Bibliography}
+
+\end{document}

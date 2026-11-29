@@ -1,0 +1,61 @@
+\chapter{Limitations, Risks and Ethical Considerations}
+\label{ch:limits}
+
+A system that recommends public-health measures, even as a classroom prototype, deserves a frank assessment of what it cannot do. We group the limitations by origin.
+
+\section{Data limitations}
+\begin{itemize}
+  \item \textbf{Sparse tweets.} Tweets exist for 143 days spread over four windows of 2020--2021 (Table~\ref{tab:windows}). For every other date the signal is a constant. The Twitter agent is therefore a demonstration of the
+        \emph{method} rather than a continuous monitoring tool.
+  \item \textbf{Heterogeneous collection.} The two tweet sources differ in collection method and volume, and the share of flagged tweets differs by a factor of ten between them. A production system would use one consistent stream.
+  \item \textbf{Hospital data coverage.} Only 15 countries are kept, nearly all high-income, with reporting practices that changed in 2022--2023. The conclusions cannot be extended to countries with different health systems or data quality.
+  \item \textbf{English only.} Tweets in other languages are ignored, which biases the signal towards English-speaking populations and diaspora.
+\end{itemize}
+
+\section{Modelling limitations}
+\begin{itemize}
+  \item \textbf{LSTM.} The model has a modest advantage over persistence on genuinely new data (Table~\ref{tab:lstm-res}), uses only three input variables and has no knowledge of variants, seasonality or policy changes. Forecasts carry an error of
+        about 29\% and under-estimate sharp peaks.
+  \item \textbf{Weak labels.} The Transformer's precision in the wild is about 40\%, and 202 positives are too few to learn the concept ``describes own symptoms'' robustly. The positive class also inherits the biases of our lexicon (for example, symptoms expressed
+        in slang or in ironic form are missed).
+  \item \textbf{In-sample inputs to the tree.} The decision tree is trained on LSTM predictions made on dates that the LSTM itself saw during training, so the forecast features are more accurate than they will be in operation, and the tree may learn to trust them too much.
+  \item \textbf{A target that is not ground truth.} The stringency index measures what governments \emph{did}, which depends on politics, public tolerance and economic constraints as much as on epidemiology. The tree answers ``what did countries do in similar situations?'' and not
+        ``what should be done?''.
+  \item \textbf{Calendar leakage.} Vaccination coverage acts as a proxy for time, and time correlates with policy regimes. The tree's apparent logic (``vaccinated population $\Rightarrow$ fewer measures'') is partly an artefact of 2020--2021.
+  \item \textbf{Small evaluation sets.} The hand-written tweet test contains 50 examples and the weak test 242; confidence intervals are wide.
+\end{itemize}
+
+\section{Language-model risks}
+\begin{itemize}
+  \item \textbf{Hallucination.} Even with instructions to use only the reports, a language model can paraphrase a number incorrectly or draw an unsupported conclusion. The architecture reduces the risk (reports are the only input, context is routed, the temperature is low)
+        but does not remove it; the application keeps the raw reports and the trace one click away.
+  \item \textbf{Authority bias.} A fluent briefing sounds more certain than the underlying models are. The prompts require a limits section and the interface repeats the measured accuracies, but users must be told that the text is generated.
+  \item \textbf{Availability and model churn.} The model initially chosen was withdrawn for new users, and the alias \code{gemini-flash-latest} was overloaded during our tests (Section~\ref{sec:gemini-lesson}). Offline fall-backs keep the system usable but with less nuanced text.
+  \item \textbf{Language.} The system prompts are French, so questions in English are answered in French.
+\end{itemize}
+
+\section{Ethical and privacy considerations}
+\begin{itemize}
+  \item \textbf{Privacy.} Tweets are public but written by individuals. We store only text with URLs removed and mentions replaced by \code{@user}; the sample file used by the application contains no usernames and no permalinks; individual tweets are shown only as examples of a model's classification.
+  \item \textbf{No individual-level inference.} The system aggregates tweets by day; it must never be used to infer the health status of an author. The classifier output on a single tweet is a probability from a noisy model, not a diagnosis.
+  \item \textbf{Misuse of recommendations.} The output ``level 3 --- strong restrictions'' could be quoted out of context. Every briefing states that the recommendation reproduces historical responses and is not a medical or political opinion.
+  \item \textbf{Fairness.} The training panel covers a few mostly wealthy countries; applying the tree elsewhere would reproduce those countries' policies as if they were universal.
+  \item \textbf{Secrets and credentials.} API keys are supplied at run time and are never stored in the repository.
+\end{itemize}
+
+\needspace{9\baselineskip}
+\section{What the system should and should not be used for}
+\begin{table}[htbp]
+\centering\small
+\caption{Appropriate and inappropriate uses.}\label{tab:uses}
+\begin{tabular}{p{6.5cm}p{6.5cm}}
+\toprule
+\textbf{Appropriate} & \textbf{Not appropriate} \\
+\midrule
+Teaching and demonstration of a multi-agent pipeline with measured, documented models & Operational decisions on real measures \\
+Exploring how admissions, vaccination and web signals relate on historical data & Real-time surveillance (the system is not connected to live data) \\
+Illustrating the need for traceability and explicit limits in LLM-based decision support & Inferring the health of individuals from their tweets \\
+Starting point for a future system with better labels and data & Comparing countries as if the tree were a neutral benchmark \\
+\bottomrule
+\end{tabular}
+\end{table}

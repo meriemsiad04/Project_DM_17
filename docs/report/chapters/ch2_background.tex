@@ -1,0 +1,103 @@
+\chapter{Background and Related Work}
+\label{ch:background}
+
+\section{Epidemic forecasting}
+Classical epidemic models describe the flow of individuals between compartments. The SIR model of Kermack and McKendrick
+\cite{kermack1927contribution} splits a population into susceptible, infected and recovered individuals and links them by
+differential equations controlled by a transmission rate $\beta$ and a recovery rate $\gamma$. Extensions add exposed,
+hospitalised or vaccinated compartments. These models are interpretable and encode mechanisms, but they require parameters that
+change over time with behaviour, variants and policies, and they are awkward to calibrate on noisy, heterogeneous country data.
+
+Data-driven models take the opposite route: they learn the dynamics directly from the observed time series. Recurrent networks
+are a natural choice because they process sequences of arbitrary length and learn what part of the past matters. LSTM networks
+have been applied to COVID-19 case forecasting in several countries; Chimmula and Zhang \cite{chimmula2020time}, for instance,
+used them to forecast transmission in Canada. The literature also shows the main pitfall of these approaches: when evaluated
+at a single horizon on a series that is mostly smooth, a model that simply repeats the last value is hard to beat. This is why our
+evaluation always includes a \emph{persistence baseline} (Section~\ref{sec:lstm-eval}).
+
+\section{Digital epidemiology and social media}
+Digital epidemiology uses data not collected for health purposes in order to monitor health. Ginsberg et al.\
+\cite{ginsberg2009detecting} showed that the volume of influenza-related search queries tracked official influenza-like-illness
+surveillance with a lag shorter than a week. The enthusiasm was later tempered: Lazer et al.\ \cite{lazer2014parable} documented
+how Google Flu Trends drifted and over-estimated peaks because of changes in search behaviour and algorithm dynamics, and called
+for combining digital signals with traditional surveillance rather than replacing it. The same lesson applies to social media.
+Lampos and Cristianini \cite{lampos2010tracking} tracked influenza from the content of tweets, and Paul and Dredze
+\cite{paul2011you} used topic models to discover health-related themes in Twitter. The design principle that emerges, and that we
+follow, is to treat the web signal as an \emph{early, noisy complement} to hospital data, never as a stand-alone indicator.
+
+\section{Recurrent networks and the LSTM}
+A recurrent network maintains a hidden state $h_t$ updated at each time step. Plain recurrent networks suffer from vanishing and
+exploding gradients when the sequence is long \cite{pascanu2013difficulty}. The Long Short-Term Memory cell
+\cite{hochreiter1997lstm} addresses this with a cell state $c_t$ and three gates that decide what to forget, what to write and
+what to expose. With input $x_t$, previous hidden state $h_{t-1}$ and sigmoid $\sigma$:
+\begin{align}
+  f_t &= \sigma(W_f x_t + U_f h_{t-1} + b_f), &
+  i_t &= \sigma(W_i x_t + U_i h_{t-1} + b_i), \\
+  o_t &= \sigma(W_o x_t + U_o h_{t-1} + b_o), &
+  \tilde c_t &= \tanh(W_c x_t + U_c h_{t-1} + b_c), \\
+  c_t &= f_t \odot c_{t-1} + i_t \odot \tilde c_t, &
+  h_t &= o_t \odot \tanh(c_t).
+\end{align}
+The forget gate $f_t$ lets the network keep information such as ``admissions have been rising for ten days'' across many steps
+while the input gate $i_t$ controls how new observations are integrated. For regression, a small feed-forward head maps the last
+hidden state $h_T$ to the predicted quantity. Training minimises a loss between prediction and target; we use the Huber loss
+\cite{huber1964robust},
+\begin{equation}
+  L_\delta(e) = \begin{cases} \tfrac12 e^2 & |e| \le \delta,\\ \delta\left(|e| - \tfrac12\delta\right) & \text{otherwise,}\end{cases}
+\end{equation}
+which is quadratic for small errors and linear for large ones and therefore less sensitive to the occasional reporting outlier in
+epidemic data. Optimisation uses Adam \cite{kingma2015adam} and gradient-norm clipping \cite{pascanu2013difficulty}.
+
+\section{Transformers and DistilBERT}
+The Transformer \cite{vaswani2017attention} replaces recurrence by \emph{self-attention}. Each token is projected to a query $q$,
+a key $k$ and a value $v$, and the output for a token is a weighted average of all values, with weights given by a softmax over
+scaled query--key products:
+\begin{equation}
+  \mathrm{Attention}(Q,K,V) = \mathrm{softmax}\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V.
+\end{equation}
+Because every token can attend to every other one in a single layer, the model captures context such as the difference between
+``\emph{my} cough'' and ``a cough was reported''. BERT \cite{devlin2019bert} pre-trains a bidirectional Transformer encoder on a
+large corpus with masked-language modelling and is then fine-tuned on a downstream task with a small number of labelled examples.
+DistilBERT \cite{sanh2019distilbert} is a distilled version with six layers instead of twelve; it keeps most of the accuracy of BERT while being about
+40\% smaller and considerably faster, which matters here because we score about 410\,000 tweets. We fine-tune it for binary
+classification with a linear head on the representation of the first token, using AdamW \cite{loshchilov2019adamw}, which decouples
+the weight decay from the gradient update, and the \code{transformers} library \cite{wolf2020transformers}.
+
+\section{Decision trees}
+A decision tree recursively partitions the feature space with axis-aligned thresholds. The CART algorithm
+\cite{breiman1984cart} chooses at every node the split that most reduces an impurity measure. For a node with class proportions
+$p_k$ the Gini impurity is
+\begin{equation}
+  G = 1 - \sum_{k} p_k^2,
+\end{equation}
+and the split chosen is the one that maximises the weighted decrease of $G$ in the two children. Trees are not the most accurate
+learners \cite{hastie2009elements}, but each prediction can be explained as a short conjunction of conditions, which is exactly what
+a decision maker needs in order to challenge a recommendation. The depth and the minimum number of samples per leaf control the
+bias--variance trade-off; we select depth by grouped cross-validation (Section~\ref{sec:tree-selection}). We use the
+implementation of \code{scikit-learn} \cite{pedregosa2011sklearn}.
+
+\section{Weak supervision}
+No public dataset provides tweets labelled ``the author describes their own COVID symptoms''. Manual annotation of thousands of
+tweets was outside the means of the project, so we rely on \emph{weak supervision}: labels produced by heuristic labelling
+functions, possibly noisy, that are used to train a model that can then generalise beyond the heuristics. Snorkel
+\cite{ratner2017snorkel} formalised this paradigm and showed that models trained on programmatic labels can outperform the labelling
+functions themselves. Our labelling function is a lexicon of symptom terms combined with a first-person constraint. The risk, which we
+measured (Section~\ref{sec:tr-failure}), is that the model learns the shortcut ``talks about themselves'' instead of ``describes
+symptoms''; hence the importance of well-chosen negatives and of an independent hand-written test.
+
+\section{Language-model agents and orchestration}
+An \emph{agent} is a computational entity that perceives an environment and acts to achieve goals \cite{wooldridge2009multiagent}. In
+recent work, agents are often built around a large language model that decides which tool to call and reasons over the results
+\cite{yao2023react}. In our system the situation is deliberately different: the three specialist agents are \emph{classical
+machine-learning models} with narrow, verifiable outputs, and the language model, Gemini \cite{gemini2023}, plays the role of
+coordinator and communicator only. This choice has two advantages: numbers are produced by models whose performance is measured, and
+the language model is constrained to rephrase them.
+
+LangGraph \cite{langgraph} models a multi-agent workflow as a \emph{state graph}. Nodes are functions that read a shared state and
+return updates to it; edges define the order of execution; reducers specify how concurrent updates to a field (for example a log) are
+merged. The framework supports parallel branches and joins, conditional edges and compilation of the graph into an executable. These
+features map directly to our needs (Chapter~\ref{ch:arch}).
+
+\section{Positioning}
+Compared with compartmental models, which are explicit but hard to calibrate, and with search-query surveillance, which is fast but statistical, this project learns from hospital admissions, tweets and vaccination together, keeps one interpretable model per
+evidence type, and adds a 14-day forecast, a measure level, a generated briefing and a trace of every step.

@@ -1,0 +1,140 @@
+\chapter{Implementation}
+\label{ch:impl}
+
+\section{Technology stack}
+\begin{table}[htbp]
+\centering\small
+\caption{Technology stack.}\label{tab:stack}
+\begin{tabular}{p{3.6cm}p{4.2cm}p{5.2cm}}
+\toprule
+\textbf{Layer} & \textbf{Technology} & \textbf{Role} \\
+\midrule
+Training platform & Kaggle Notebooks (GPU) & Execution of the three notebooks; 30\,h/week GPU quota \\
+Deep learning & PyTorch \cite{paszke2019pytorch} & LSTM definition and training; DistilBERT inference \\
+NLP & Hugging Face Transformers \cite{wolf2020transformers} & Tokenizer, DistilBERT, fine-tuning \\
+Classical ML & scikit-learn \cite{pedregosa2011sklearn}, joblib & Decision tree, metrics, persistence \\
+Orchestration & LangGraph \cite{langgraph} & Analysis graph and Q\&A graph \\
+LLM & Google Gemini \cite{gemini2023} via \code{langchain-google-genai} & Briefing, public message, routing, answers \\
+Interface & Streamlit \cite{streamlitdocs}, Plotly & Seven-tab web application \\
+Documentation & \LaTeX, Matplotlib, Playwright & This report, figures, screenshots \\
+Versioning & Git, Git LFS & Repository with 134\,MB model weights \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Repository structure}
+The repository (\url{\RepoURL}) is organised as follows.
+
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize,numbers=none,frame=single]
+Project_DM_17/
+|-- README.md, requirements.txt
+|-- app/streamlit_app.py          # user interface (7 tabs)
+|-- epi_agents/                   # LangGraph multi-agent package
+|   |-- agents.py                 # LSTM, Transformer, Decision, Coordinator
+|   |-- graph.py                  # analysis graph + Q&A routing graph
+|   |-- models.py                 # loaders for LSTM / DistilBERT / tree
+|   |-- llm.py                    # Gemini wrapper with offline fall-back
+|   |-- data.py, config.py
+|-- notebooks/                    # sources of the 3 Kaggle trainings
+|   |-- 01_lstm_admissions.py
+|   |-- 02_transformer_symptoms.py
+|   |-- 03_decision_tree_measures.py
+|-- kaggle/                       # generated .ipynb + kernel-metadata.json
+|-- models/                       # trained artefacts downloaded from Kaggle
+|   |-- lstm/  transformer/  tree/
+|-- data/processed/series.csv     # per-country daily series used by the app
+|-- tools/                        # build_kaggle.py, prepare_app_data.py
+|-- docs/report/                  # this document (LaTeX, figures, screenshots)
+\end{lstlisting}
+
+\section{Training pipeline on Kaggle}
+\subsection{From scripts to notebooks}
+The notebooks are authored as plain Python files with cell markers (\code{\# \%\%}), which diff cleanly in version control and can be run locally on
+a sample. A small tool (\code{tools/build\_kaggle.py}) converts each script into an \code{.ipynb} file and writes the \code{kernel-metadata.json} that
+tells Kaggle which datasets to mount, whether to enable GPU and internet, and which other notebooks' outputs to read. Pushing is a single command
+(\code{kaggle kernels push -p <folder>}) and the outputs are retrieved with \code{kaggle kernels output}.
+
+\subsection{Chaining the three notebooks}
+The three notebooks form a small pipeline (Figure~\ref{fig:pipeline}). The LSTM and Transformer notebooks are independent and read only datasets. The
+decision-tree notebook declares \emph{both} as \code{kernel\_sources}, so that Kaggle mounts their outputs (\code{lstm\_predictions.csv} and
+\code{daily\_symptom\_signal.csv}) as inputs. Re-running the Transformer notebook therefore requires re-running the tree notebook: we did exactly this after correcting the weak labels
+(Section~\ref{sec:tr-failure}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+ box/.style={draw=accent!70, fill=boxbg, rounded corners=3pt, align=center, minimum height=9mm, font=\small, inner sep=4pt},
+ nb/.style={draw=accent2!85, fill=yellow!14, rounded corners=3pt, align=center, minimum width=3.6cm, minimum height=11mm, font=\small},
+ arr/.style={-{Stealth[length=2.4mm]}, thick}]
+\node[box] (d1) {OWID + vaccination\\datasets};
+\node[box, below=10mm of d1] (d2) {Twitter datasets\\(2 sources)};
+\node[nb, right=14mm of d1] (n1) {\textbf{Notebook 01}\\LSTM (GPU)};
+\node[nb, right=14mm of d2] (n2) {\textbf{Notebook 02}\\DistilBERT (GPU)};
+\node[nb, right=18mm of $(n1)!0.5!(n2)$] (n3) {\textbf{Notebook 03}\\Decision tree};
+\node[box, right=14mm of n3] (out) {models/\\+ rules};
+\draw[arr] (d1) -- (n1); \draw[arr] (d2) -- (n2);
+\draw[arr] (n1) -- node[font=\scriptsize,above,sloped]{predictions} (n3);
+\draw[arr] (n2) -- node[font=\scriptsize,below,sloped]{daily signal} (n3);
+\draw[arr] (d1.south east) to[out=-20,in=160] (n3.north west);
+\draw[arr] (n3) -- (out);
+\end{tikzpicture}
+\caption{Kaggle training pipeline. Notebook 03 consumes the outputs of notebooks 01 and 02 as input.}\label{fig:pipeline}
+\end{figure}
+
+\subsection{Verification before pushing}
+Each script was run locally on a reduced setting before being pushed: the LSTM for 6 epochs on CPU, the weak-labelling code of the Transformer on the full corpus, and the
+tree notebook with a placeholder signal. This caught real bugs (a syntax error, a date-parsing bug that silently dropped one tweet source) before consuming GPU quota.
+The Transformer fine-tuning itself could only be tested on Kaggle because the pre-trained weights are downloaded from the Hugging Face hub, which requires the notebook
+to have internet access.
+
+\subsection{Artefacts}
+Table~\ref{tab:artefacts} lists the outputs that the application needs and their sizes. The DistilBERT weights are saved in half precision to halve the size and converted back to
+32-bit floats when loaded for CPU inference. The weights exceed GitHub's 100\,MB limit for ordinary files, so the repository uses Git LFS for the \code{.safetensors}, \code{.pt}
+and \code{.joblib} files.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Trained artefacts used at inference time.}\label{tab:artefacts}
+\begin{tabular}{llr}
+\toprule
+\textbf{Model} & \textbf{File} & \textbf{Size} \\
+\midrule
+LSTM & \code{models/lstm/lstm\_admissions.pt} & 216\,KB \\
+LSTM configuration, metrics, risk thresholds & \code{models/lstm/lstm\_config.json} & 4\,KB \\
+DistilBERT (fp16) & \code{models/transformer/distilbert\_symptoms/model.safetensors} & 134\,MB \\
+Daily symptom signal & \code{models/transformer/daily\_symptom\_signal.csv} & 10\,KB \\
+Anonymised sample tweets & \code{models/transformer/sample\_tweets.csv} & 1.1\,MB \\
+Decision tree & \code{models/tree/decision\_tree.joblib} & 4\,KB \\
+Tree rules and metrics & \code{models/tree/decision\_tree\_rules.txt}, \code{decision\_config.json} & 8\,KB \\
+Per-country series & \code{data/processed/series.csv} & 746\,KB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{The Streamlit application}
+The application (\code{app/streamlit\_app.py}) is a single script organised around a sidebar and seven tabs. The sidebar holds the Gemini key
+(taken from the environment, Streamlit secrets or typed by the user), the country, the date, the source of tweets and the run button. Pressing the button calls
+\code{run\_analysis} and stores the final state in the session; the tabs then render from that state, so switching tabs never recomputes anything. The
+Q\&A tab calls \code{ask\_question} on the stored state. Models are loaded lazily and cached, so the first analysis takes a few seconds longer than the next ones.
+The interface language is French, as in the project sheet; the screenshots of Chapter~\ref{ch:walkthrough} therefore show French labels, which we translate in the captions.
+
+\section{Running the system}
+\begin{lstlisting}[language=bash,numbers=none,basicstyle=\ttfamily\footnotesize,frame=single]
+git lfs install
+git clone https://github.com/meriemsiad04/Project_DM_17.git
+cd Project_DM_17
+pip install -r requirements.txt
+export GEMINI_API_KEY="..."       # optional: without it, offline templates are used
+streamlit run app/streamlit_app.py
+\end{lstlisting}
+
+Training can be reproduced with the Kaggle command-line client (Appendix~\ref{app:repro}).
+
+\section{Engineering notes}
+\begin{itemize}
+  \item \textbf{Reproducibility.} All seeds are fixed (42) and the chronological split is deterministic. GPU non-determinism can change the last digits of the metrics between runs.
+  \item \textbf{Secrets.} API keys are never written to files or committed; the repository was scanned for key patterns before publication, and the application reads the key from the environment or the interface.
+  \item \textbf{Network allow-list.} The cloud environment in which the system was developed blocks unknown hosts. The Kaggle API, its output download host, the Gemini API and the Git LFS host had to be explicitly allowed; a practical consequence is that the Kaggle and LFS
+        steps fail with ``403 Forbidden'' on a locked-down network.
+  \item \textbf{No emojis in the interface.} At the authors' request the interface uses plain text labels.
+\end{itemize}

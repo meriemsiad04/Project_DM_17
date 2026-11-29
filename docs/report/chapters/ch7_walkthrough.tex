@@ -1,0 +1,105 @@
+\chapter{Application Walkthrough}
+\label{ch:walkthrough}
+
+This chapter walks through the running application with screenshots taken from the real system (Streamlit served locally, DistilBERT, LSTM and tree loaded
+from the repository artefacts, Gemini answering live). The interface is in French; captions give the English meaning of the visible labels. Every
+number quoted below is read from the corresponding screenshot or from the underlying report.
+
+\section{Home screen and parameters}
+Figure~\ref{fig:s-home} shows the application before any analysis. The \textbf{sidebar} (\emph{Param\`etres}) contains:
+
+\begin{itemize}
+  \item the \textbf{Gemini API key} field (masked); below it the interface states which model coordinates the answers, or that the application runs offline when no key is given;
+  \item the \textbf{country} selector (15 countries) and the \textbf{analysis date}, restricted to the period for which the chosen country has admissions data;
+  \item a reminder of the \textbf{tweet collection windows}, so the user knows on which dates a real symptom signal exists;
+  \item the \textbf{source of tweets}: ``Historique (jeux Kaggle)'' or ``Tweets coll\'es \`a la main'' (pasted tweets);
+  \item the button \textbf{Lancer l'analyse multi-agents} (run the multi-agent analysis).
+\end{itemize}
+
+\shot[0.27\textheight]{01_home.png}{Home screen. The seven tabs are Briefing, Agent LSTM, Agent Transformer, Agent D\'ecision, Tra\c{c}abilit\'e (traceability), Questions-r\'eponses and Architecture. The coordinator's model name appears under the key field.}{fig:s-home}
+
+\section{Briefing tab}
+\label{sec:wk-briefing}
+After pressing the run button (France, 15 May 2020) the \emph{Briefing} tab appears (Figure~\ref{fig:s-brief}). A row of five indicators summarises the
+reports: the current admissions (47.7 per million per week), the forecast at 14 days (23.9, i.e.\ $-50\%$), the LSTM risk level (\emph{faible}, low), the
+level of the Twitter signal (\emph{faible}) and the recommended measure level (level 3, strong restrictions). Below, the left column contains
+the \textbf{briefing for decision makers} written by Gemini in five sections, and the right column the \textbf{neutral message for the public}.
+
+\shot[0.34\textheight]{02_briefing_france.png}{Briefing tab for France on 15 May 2020. Left: briefing for decision makers (situation, 14-day forecast, weak signals, recommended measures, limits). Right: neutral public message and the recommended level.}{fig:s-brief}
+
+This example illustrates why the explanation matters. The LSTM sees a country whose admissions are falling by half and rates the risk as low, while the tree recommends strong
+restrictions: in spring 2020 the vaccination share is zero, and in the training data every low-vaccination, strongly changing situation corresponded to strict government policy.
+The briefing makes this visible: it states that the recommendation reproduces historical responses, quotes the 53.1\% accuracy of the tree, and notes that the decision relies
+mostly on the absence of vaccination coverage (46\%) and on growth (43.3\%).
+
+\section{Agent LSTM tab}
+The \emph{Agent LSTM} tab (Figure~\ref{fig:s-lstm}) plots the last 120 days of observed admissions (solid blue line), the 14-day forecast (dashed orange segment) and a bar
+at the end of the forecast representing the typical model error, $\pm 29\%$ (the exponential of the test MAE of the log-variation, minus one). A caption recalls the test performance
+of the model against the persistence baseline and the thresholds that define the risk levels. For France the curve is on the descending side of the first wave, from a peak of about 370 (3 April 2020) to 48
+admissions per million, and the model extrapolates a continued decrease.
+
+\shot[0.30\textheight]{03_lstm_tab.png}{Agent LSTM tab: observed admissions per million, 14-day forecast and typical error band. The caption gives the test MAE, the persistence baseline and the risk thresholds P50/P80/P95.}{fig:s-lstm}
+
+\section{Agent Transformer tab}
+The \emph{Agent Transformer} tab (Figure~\ref{fig:s-tr}) shows the full daily symptom signal as one line per collection window, with a dotted vertical line at the analysis date; three metrics
+(tweets analysed that day, seven-day signal, level) and a re-scoring check: DistilBERT classified 280 sampled tweets of the preceding week live, and none was flagged, which is consistent with the very low
+signal (0.13\%) of that week. When some sampled tweets are flagged, they are listed with their probability, as in Figure~\ref{fig:s-tr-manual}. A permanent warning recalls that the model is trained on weak labels.
+
+\shot[0.46\textheight]{04_transformer_tab.png}{Agent Transformer tab for France, 15 May 2020. 2\,033 tweets analysed that day; seven-day signal 0.13\%; level ``faible'' (low).}{fig:s-tr}
+
+\section{Agent Decision tab}
+\label{sec:wk-dec}
+The \emph{Agent D\'ecision} tab (Figure~\ref{fig:s-dec}) displays the recommended level (3 --- strong restrictions) as a headline, the probability of each level (0.82 for level 3), the \textbf{decision path}
+as a list of tests (\code{vax\_pct = 0 <= 54.2}, \code{growth\_14d = -0.499 <= 1.16}, \dots), a caveat quantifying the dependence of the tree on vaccination coverage, the input features, the feature importances and, in an expandable
+panel, the complete rules of the tree (Appendix~\ref{app:rules}). The absence of \code{symptom\_share\_7d} from the importance chart is visible at a glance: the tree does not use the Twitter signal.
+
+\shot[0.50\textheight]{05_decision_tab.png}{Agent D\'ecision tab: recommended level, class probabilities, decision path, caveat, input features and feature importances.}{fig:s-dec}
+
+\section{Traceability tab}
+\label{sec:wk-trace}
+The \emph{Tra\c{c}abilit\'e} tab (Figure~\ref{fig:s-trace}) lists every agent step in order: time, agent, duration in milliseconds, whether Gemini answered, and a remark when it did not. Each step also has an
+expandable panel with the JSON of its input and output, which makes it possible to check, for instance, exactly which features entered the decision tree. This tab is
+the implementation of the ``traceability of agent activity'' output of the reference architecture.
+
+\shot[0.28\textheight]{06_trace_tab.png}{Traceability tab: one row per agent step with its duration and whether the language model answered.}{fig:s-trace}
+
+\section{Question-answering tab}
+In the \emph{Questions-r\'eponses} tab the user types a question and the router sends it to the relevant agent context. Figure~\ref{fig:s-qa} shows two questions asked after the France analysis. The first,
+in English, asks why the recommended level is so high while the LSTM risk is low; it is routed to the \emph{decision} context, and the answer explains that the tree is mostly driven by vaccination coverage (46\%) and
+growth (43.3\%) and that it reproduces historical government responses, which accounts for the gap with the LSTM risk. The second, in French, asks what the tweets say; it is routed to the \emph{signal} context and the answer reports the weak
+signal (0.098\% of that day's 2\,033 tweets), the weak-label caveat and the data gaps, and notes that no tweet text is available in the report. The routed topic is displayed under each answer.
+
+\shot[0.31\textheight]{08_qa_tab.png}{Question-answering tab. Each answer shows the agent context to which the router sent the question (``Rout\'e vers : signal'' on the second answer).}{fig:s-qa}
+
+\section{Architecture tab}
+The last tab (Figure~\ref{fig:s-arch}) embeds the architecture diagram, a short explanation of the orchestration and the headline metrics of the three models read from the artefacts (so they are always consistent with the
+loaded models), followed by a limitations banner. Placing this tab inside the application means that the demonstration can start with the architecture and end with the limits without leaving the interface.
+
+\shot[0.30\textheight]{09_architecture_tab.png}{Architecture tab: diagram, orchestration summary, model metrics (LSTM MAE 0.256 $-$0.029 vs persistence; DistilBERT $F_1$ 0.84; tree accuracy 0.53, $-0.07$ vs majority class) and limitations banner.}{fig:s-arch}
+
+\section{Edge cases}
+\subsection{A date with no tweets}
+Choosing France on 1 March 2022 (Figure~\ref{fig:s-edge}, left) is outside every tweet window. The Transformer agent reports an imputed signal (historical median, 0.167\%), the interface labels the signal level
+``moyen (imput\'e)'' and the briefing says so. The LSTM sees 116 admissions per million falling to 69.7 ($-40\%$), the risk is low, vaccination reaches 77.6\% and the tree recommends level 0 with probability
+0.93 --- a one-test path (\code{vax\_pct = 77.6 > 54.2}), the clearest illustration of how much the tree relies on vaccination coverage.
+
+\subsection{Another country and period}
+For Germany on 5 October 2020 (Figure~\ref{fig:s-edge}, right) admissions are low (10.7 per million) but the model forecasts a rise of 59.5\% to 17.1, which gives a moderate risk; 1\,331 tweets exist for that day and the signal
+(0.154\%) is at the ``moyen'' level. The tree, which still sees zero vaccination, recommends level 1 (mask in enclosed places, tele-work advised) with probability 0.79, which matches the observed stringency index of that day (49.5, i.e.\ level 1); this date lies inside the tree's training windows, so the agreement is in-sample (Section~\ref{sec:demo-cases}).
+Both cases are shown side by side in Figure~\ref{fig:s-edge}.
+
+\begin{figure}[htbp]
+\centering\setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.4pt}
+\begin{subfigure}[t]{0.49\linewidth}\centering\fcolorbox{black!25}{white}{\includegraphics[width=\linewidth]{screenshots/10_briefing_imputed.png}}\caption{France, 1 March 2022: imputed signal, level 0.}\label{fig:s-imputed}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering\fcolorbox{black!25}{white}{\includegraphics[width=\linewidth]{screenshots/11_briefing_germany.png}}\caption{Germany, 5 October 2020: moderate risk, level 1.}\label{fig:s-germany}\end{subfigure}
+\caption{Two edge cases of the briefing tab: a date without tweets (left) and another country and period (right).}\label{fig:s-edge}
+\end{figure}
+
+\subsection{Tweets pasted by the user}
+\label{sec:wk-manual}
+In \emph{Tweets coll\'es \`a la main} mode, the user types one tweet per line. Figure~\ref{fig:s-tr-manual} shows Italy on 10 May 2021 with six tweets: three genuine symptom reports, two news items and a first-person
+tweet without symptoms (``My office is closed so I'm working from home all week''). The model flags four of six: the three true reports (probabilities 0.955, 0.948 and 0.945) and, wrongly, the office tweet (0.682). This false positive
+is instructive: it is exactly the kind of error that the hand-written test set measures (precision 0.77), and the application reports it transparently, with the probabilities, rather than hiding it. The share is capped at the historical maximum
+before being passed to the tree, and the report states that it is not comparable with the historical series.
+
+\shot[0.46\textheight]{13_transformer_manual.png}{Pasted-tweets mode (Italy, 10 May 2021): 4 of 6 tweets flagged, including one false positive (probability 0.68).}{fig:s-tr-manual}

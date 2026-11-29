@@ -1,0 +1,148 @@
+\chapter{Data}
+\label{ch:data}
+
+\section{Overview of the datasets}
+The project uses four public Kaggle datasets. All of them are mirrors or derivatives of open sources and were downloaded with the
+Kaggle command-line client. Table~\ref{tab:datasets} summarises them; the dataset identifiers are the ones used in the notebook
+metadata so that the training can be reproduced exactly.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Datasets used in the project.}\label{tab:datasets}
+\begin{tabular}{p{3.1cm}p{4.6cm}p{2.2cm}p{3.7cm}}
+\toprule
+\textbf{Content} & \textbf{Kaggle identifier} & \textbf{Rows} & \textbf{Period} \\
+\midrule
+OWID COVID-19 data \cite{owidkaggle} & \code{kalilurrahman/\allowbreak covid19-\allowbreak coronavirus-\allowbreak dataset-\allowbreak by-\allowbreak owid} & 350\,108 $\times$ 67 columns & 2020-01-01 to 2023-10-24 \\
+World vaccination progress \cite{predavacc} & \code{gpreda/\allowbreak covid-\allowbreak world-\allowbreak vaccination-\allowbreak progress} & 86\,512 $\times$ 15 columns & 2020-12-02 to 2022-03-29 \\
+Twitter COVID-19 (3 files) \cite{arunavatweets} & \code{arunavakrchakraborty/\allowbreak covid19-\allowbreak twitter-\allowbreak dataset} & 143\,903 + 120\,509 + 147\,475 tweets & Apr--Jun 2020, Aug--Oct 2020, Apr--Jun 2021 \\
+Twitter COVID-19 hashtags \cite{tariqtweets} & \code{tariqsays/\allowbreak covid-19-\allowbreak tweets-\allowbreak dataset} & 196\,495 $\times$ 20 columns & 2020-01-10 to 2020-02-28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The project sheet names ``COVID-19 World Vaccination Progress + Twitter Covid Symptoms Dataset (Kaggle)''. The first is
+used as specified. No dataset with exactly the second title exists on Kaggle, so we assembled the tweet corpus from the two
+collections above; the reasons are given in Section~\ref{sec:data-issues}.
+
+\section{Hospital admissions}
+The Our World in Data (OWID) table \cite{owidkaggle} is the backbone of the forecasting task. We use the column
+\code{weekly\_hosp\_admissions\_per\_million}, the number of new hospital admissions in the last seven days per million
+inhabitants. Only 35 of the 200+ countries report it (23\,253 non-empty rows in total), and 15 of them have at least 300 days of data,
+the threshold we retain. For the same countries we take:
+
+\begin{itemize}
+  \item \code{new\_cases\_smoothed\_per\_million}: the seven-day smoothed case rate;
+  \item \code{people\_fully\_vaccinated\_per\_hundred}: vaccination coverage, completed with the values of the World Vaccination Progress dataset \cite{predavacc} when OWID has none;
+  \item \code{stringency\_index}: the Oxford stringency index \cite{hale2021global}, a composite 0--100 score of the strictness of government policies (school and workplace closures, gathering limits, stay-at-home orders, \dots), used as the target of the decision tree.
+\end{itemize}
+
+OWID reports the weekly admission count on every day (a rolling seven-day total), so the series is daily and dense. Short gaps of at most
+seven days are linearly interpolated; vaccination is propagated forward and set to zero before the first value; longer gaps cut the
+series into separate continuous blocks, and no training window is allowed to straddle a gap.
+
+\fig[0.74\linewidth]{admissions_examples.png}{Weekly hospital admissions per million for four of the 15 countries. The waves differ widely in timing and height, which makes pooled forecasting hard.}{fig:adm-examples}
+
+The final panel contains 16\,560 country-days from 15 countries (Belgium, Chile, Czechia, Denmark, France, Germany, Israel, Italy,
+Malaysia, the Netherlands, South Korea, Spain, Switzerland, the United Kingdom and the United States). The distribution of admissions is
+strongly right-skewed: mean 85.7, standard deviation 91.6, median 58.0, third quartile 111.3 and maximum 710.1 admissions per
+million per week. The skew motivates working on a logarithmic scale (Section~\ref{sec:lstm-formulation}).
+
+\fig[0.74\linewidth]{data_coverage.png}{Coverage of the admissions series by country (blue) and the three tweet collection windows of the main tweet dataset (orange). Several countries stop reporting admissions in 2022--2023, and tweets exist only inside the orange bands.}{fig:coverage}
+
+Coverage is uneven. Italy, Czechia, Malaysia, Germany and Belgium offer more than 1\,100 usable windows each, whereas South Korea has only
+436 and the United Kingdom stops in August 2022. Figure~\ref{fig:coverage} also shows the main limitation of the project in one
+picture: tweets exist only for a fraction of the period in which admissions exist.
+
+\section{Vaccination progress}
+The World Vaccination Progress table (86\,512 rows) gives, per country and day, total vaccinations, people vaccinated, people
+fully vaccinated and daily vaccinations. We use the share of the population fully vaccinated. It is merged on country name and
+date. For the period before vaccination started (2020 and early 2021) the value is zero, which later turns out to be an important
+shortcut for the decision tree: vaccination coverage acts as a proxy for \emph{which phase of the pandemic} a row belongs to
+(Section~\ref{sec:tree-results}).
+
+\section{Tweets}
+\subsection{Sources and cleaning}
+The main collection \cite{arunavatweets} consists of three CSV files with 17 columns, among them \code{created\_at}, \code{original\_text}
+and \code{lang}. The second collection \cite{tariqtweets} has 20 columns (\code{Datetime}, \code{Text}, \code{Language}, \dots). We
+read only the date, text and language and apply the same cleaning to both:
+
+\begin{enumerate}
+  \item keep tweets whose language field is English (\code{en});
+  \item remove URLs and replace user mentions by the token \code{@user}, which also anonymises the text;
+  \item collapse whitespace, drop exact-duplicate texts and drop texts shorter than 16 characters.
+\end{enumerate}
+
+This leaves 411\,067 tweets from the main collection and 89\,507 from the hashtag collection, \textbf{500\,574 tweets} in total.
+Figure~\ref{fig:tweetvol} gives the volume per window.
+
+\fig[0.60\linewidth]{tweet_volume.png}{English tweets per collection window after cleaning.}{fig:tweetvol}
+
+\subsection{Collection windows}
+After scoring, daily aggregates are kept only for days with at least 200 tweets in the scored sample, which gives 150 days organised
+in seven continuous windows (Table~\ref{tab:windows}). Three of the windows are long enough to be useful; the others are one-day or
+six-day fragments. Only the days from late April 2020 onwards overlap with admissions data, and these 143 days are the only ones
+available to the decision tree.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Continuous windows of the daily symptom signal (days with at least 200 scored tweets).}\label{tab:windows}
+\begin{tabular}{clccrr}
+\toprule
+\textbf{Id} & \textbf{Period} & \textbf{Days} & \textbf{Source} & \textbf{Tweets scored} & \textbf{Mean flagged share} \\
+\midrule
+0 & 2020-01-25 to 2020-01-30 & 6 & hashtags & 15\,965 & 1.85\% \\
+1 & 2020-02-28 & 1 & hashtags & 4\,000 & 0.97\% \\
+2 & 2020-04-24 to 2020-06-20 & 54 & main & 126\,485 & 0.15\% \\
+3 & 2020-08-22 to 2020-09-06 & 12 & main & 20\,913 & 0.15\% \\
+4 & 2020-09-15 to 2020-10-20 & 33 & main & 85\,588 & 0.18\% \\
+5 & 2021-04-28 to 2021-06-19 & 43 & main & 123\,114 & 0.16\% \\
+6 & 2021-06-27 & 1 & main & 1\,420 & 0.16\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Target of the decision tree: stringency levels}
+The stringency index is cut into four levels (Table~\ref{tab:levels}) that we associate with families of barrier measures. The
+association is a reading aid: the index is a composite of policies and the thresholds are conventions chosen to give four
+interpretable categories.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Measure levels derived from the Oxford stringency index.}\label{tab:levels}
+\begin{tabular}{clp{6.2cm}r}
+\toprule
+\textbf{Level} & \textbf{Index range} & \textbf{Interpretation} & \textbf{Country-days} \\
+\midrule
+0 & $<30$ & Surveillance and basic hygiene & 26 \\
+1 & 30--50 & Mask in enclosed places, tele-work advised & 293 \\
+2 & 50--70 & Limit gatherings, reduced capacity & 937 \\
+3 & $\ge 70$ & Strong restrictions (curfew, closures) & 507 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The classes are imbalanced: level~2 is the majority (53\% of the 1\,763 rows that have both a forecast, a tweet signal and a stringency
+value) and level~0 is almost absent (26 rows, 1.5\%). This matters for the choice of metrics.
+
+\section{Data problems discovered during the project}
+\label{sec:data-issues}
+Working with real public data meant meeting several problems that shaped the design. We list them because each of them changed a
+decision.
+
+\begin{enumerate}
+  \item \textbf{The first tweet collection was too short.} The dataset we planned to use (\code{tariqsays}, 196\,495 tweets) covers
+        only 10 January to 28 February 2020. Hospital admissions start mostly in March--April 2020, so a daily symptom signal built from
+        it could never be aligned with admissions. We added the three-file collection of \code{arunavakrchakraborty}, which covers
+        2020--2021, and kept the first one only as additional training text.
+  \item \textbf{Date formats differ between sources.} Parsing the two collections in a single pass silently turned every date of the
+        hashtag collection into a missing value, dropping 89\,507 tweets without an error message. Dates are now parsed per source before the
+        tables are concatenated.
+  \item \textbf{Collection gaps.} The tweet windows are separated by gaps of several months, which forces the system to impute the signal when no
+        tweets exist (Section~\ref{sec:imputation}).
+  \item \textbf{The two sources are not comparable.} The share of tweets flagged as symptom reports is about ten times higher in the
+        hashtag collection of January 2020 (1.85\%) than in the main collection (0.15--0.18\%; Table~\ref{tab:windows}), most likely because of
+        different collection methods rather than epidemiology. The decision tree is therefore trained only on the main collection.
+  \item \textbf{Reporting changes.} Several countries reduce or stop reporting hospital admissions during 2022 and 2023, so the
+        post-July 2022 test period contains fewer countries and different dynamics than the training period.
+\end{enumerate}

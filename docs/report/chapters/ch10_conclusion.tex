@@ -1,0 +1,36 @@
+\chapter{Conclusion and Future Work}
+\label{ch:conclusion}
+
+\section{Summary}
+We built and documented a multi-agent system that anticipates COVID-19 admission trends from hospital data, extracts a symptom signal from tweets and recommends a level of barrier measures. The three
+models were trained on Kaggle GPUs on public datasets: an LSTM that forecasts the log-variation of admissions 14 days ahead for 15 countries, a DistilBERT classifier fine-tuned with weak supervision to
+detect first-hand symptom reports, and a decision tree trained to reproduce historical stringency levels. They are orchestrated by LangGraph as a graph with parallel specialist agents, a join, a Gemini-based
+coordinator, a question-answering router and a trace, and exposed in a Streamlit application with seven tabs and complete offline fall-backs. The whole system, the training notebooks and this documentation are
+available in the public repository.
+
+\section{Main findings}
+\begin{enumerate}
+  \item \textbf{The architecture works and is practical.} Specialist models producing typed reports, joined by a graph and verbalised by a language model constrained to those reports, gives
+        briefings that are explainable and traceable. The explicit separation of ``numbers from models'' and ``words from the language model'' is what makes the system auditable.
+  \item \textbf{The individual models are modest.} The LSTM beats persistence by 10\% (test) to 34\% (validation) in MAE, the symptom classifier has a precision of about 40\% in the wild, and the tree is below the
+        majority-class accuracy on unseen countries. The value of the project lies in the integrated, honest pipeline more than in any single model score.
+  \item \textbf{Data and evaluation design matter more than model choice.} The most important improvements came from noticing that a tweet dataset was seven weeks long, that dates had been parsed wrongly for one source, and that the
+        negatives of the weak-label classifier did not contain the case that mattered. A better hand-written test exposed what a convenient one hid.
+  \item \textbf{The language model is a dependency to isolate.} Deprecations, overload and timeouts occurred during the work itself; fall-backs and a narrow interface kept the system testable and the demonstration safe.
+\end{enumerate}
+
+\section{Future work}
+\begin{itemize}
+  \item \textbf{Better labels.} Annotate a few thousand tweets by hand (or with a stronger model followed by human verification) and compare against the lexicon-based weak labels, then add multi-lingual classification.
+  \item \textbf{Continuous tweet stream.} Replace the four windows by a single consistent collection covering the whole period, so that the symptom signal can be evaluated as a leading indicator, for example with cross-correlation against admissions at several lags
+        or by adding it as an input of the LSTM.
+  \item \textbf{Out-of-fold inputs for the tree.} Generate the LSTM predictions with rolling-origin or country-wise cross-validation so that the tree is trained on honest forecasts.
+  \item \textbf{More informative targets.} Replace stringency by outcomes (for instance subsequent admissions under different policy levels) and use causal methods or simulation; this would move the system from ``what was done'' to ``what works''.
+  \item \textbf{Stronger forecasting baselines.} Compare the LSTM with gradient boosting, ARIMA/ETS and a compartmental model with time-varying parameters, add uncertainty intervals (quantile or ensemble predictions) and a rolling-origin evaluation.
+  \item \textbf{Agent behaviour.} Let the coordinator ask a specialist agent for additional analyses (for example a different horizon or country comparison) through tool calls, and evaluate faithfulness systematically with a labelled set of questions.
+  \item \textbf{Deployment.} Containerise the application, serve the model files from a registry rather than the repository, add monitoring of latency and of LLM errors, and add automated tests of each agent.
+\end{itemize}
+
+\section{Closing remark}
+The question that opened this report was whether a small system can combine a slow reliable signal and a fast noisy one into a briefing that a non-expert can challenge. The answer we reached is a qualified yes: it can
+combine them, explain how, and show where it is unreliable --- and showing where it is unreliable turned out to be as important as the forecast itself.

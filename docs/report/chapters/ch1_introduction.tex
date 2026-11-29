@@ -1,0 +1,77 @@
+\chapter{Introduction}
+\label{ch:intro}
+
+\section{Context and motivation}
+The COVID-19 pandemic showed how difficult it is to decide \emph{when} to tighten or relax barrier measures. Decision makers
+observe an epidemic through a small number of delayed indicators. Hospital admissions are the most trustworthy one: they are
+counted consistently, they are hard to game and they measure what ultimately matters, namely pressure on the health system.
+But admissions lag infections by one to two weeks, so by the time they rise the wave is already under way. At the other end of
+the spectrum, social media react within hours. People write that they have a fever or have lost their sense of smell long before
+they are tested, and a fraction of those messages precedes the rise of admissions. The price of this speed is noise: most messages
+about a disease are news, jokes, opinions or advice and not first-hand symptom reports.
+
+The research question behind this project is therefore a practical one:
+\emph{can a small, transparent system combine a slow reliable signal and a fast noisy signal into a briefing that a non-expert
+can read, challenge and trace back to its sources?}
+The project sheet that framed this work (``Project 17: Modelling and Response to Viral Epidemics'') proposes to anticipate epidemic
+waves by crossing hospital data with weak signals from the web, using an LSTM to model the curve of admissions, a Transformer to
+extract symptom signals from social networks and a decision tree to recommend barrier measures. The expected deliverables are a
+technical report, documented source code and a demonstration. This document is the technical report; the code is in the repository
+referenced on the title page, and the demonstration is the Streamlit application described in Chapter~\ref{ch:walkthrough}.
+
+\section{Problem statement}
+We formalise the task as follows. For a country $c$ and an analysis date $t$, the system receives
+
+\begin{itemize}
+  \item the daily series of weekly hospital admissions per million inhabitants $a_c(s)$, the smoothed new-case rate $n_c(s)$ and the share of the population fully vaccinated $v_c(s)$ for $s \le t$;
+  \item a stream of English-language tweets $\mathcal{T}_t$ posted around date $t$ (or, in demonstration mode, tweets typed by the user);
+\end{itemize}
+
+and it must produce
+
+\begin{enumerate}
+  \item a \textbf{forecast} $\hat a_c(t+14)$ of admissions two weeks ahead and an ordinal \textbf{risk level} $r \in \{0,1,2,3\}$ (low, moderate, high, critical);
+  \item a \textbf{symptom signal} $x_t \in [0,1]$: the share of tweets of the last seven days in which the author describes their own symptoms;
+  \item a recommended \textbf{measure level} $m \in \{0,1,2,3\}$, from basic hygiene to strong restrictions;
+  \item a \textbf{briefing} for decision makers, a \textbf{neutral message} for the public, an \textbf{activity trace} showing which agent did what, and answers to follow-up questions.
+\end{enumerate}
+
+\section{Objectives}
+The project pursues four objectives, in decreasing order of importance for the final deliverable.
+
+\begin{enumerate}
+  \item \textbf{Train three different model families on a real, public dataset} and report honestly how well each one works. The three families are a recurrent network (LSTM), a pre-trained Transformer fine-tuned on text (DistilBERT) and an interpretable tree-based classifier.
+  \item \textbf{Package the models as cooperating agents} in a multi-agent architecture in which each agent has one responsibility, produces a typed report and can be inspected independently. The orchestration relies on LangGraph and the language layer on Google Gemini.
+  \item \textbf{Make the system usable}, through a web interface in which a user chooses a country and a date, reads a briefing, inspects every agent and asks questions.
+  \item \textbf{Make the work reproducible}: training happens on Kaggle notebooks that can be pushed from the command line, outputs are versioned, and the repository contains everything needed to rerun the demonstration.
+\end{enumerate}
+
+\section{Contributions}
+Beyond assembling known components, the project contributes the following concrete elements.
+
+\begin{itemize}
+  \item A \textbf{LSTM forecaster of the \emph{variation} of hospital admissions} (rather than their level) trained on 15 countries with a strict chronological split, compared with a persistence baseline.
+  \item A \textbf{weakly supervised symptom classifier} for tweets with a three-way negative design (symptoms mentioned but not experienced; personal tweets without any symptom; unrelated news) that was motivated by a failure we observed and fixed (Section~\ref{sec:tr-failure}).
+  \item A \textbf{decision tree whose target is the historical stringency of government responses}, evaluated on countries unseen during training.
+  \item A \textbf{LangGraph implementation of a multi-agent pipeline} with parallel fan-out, fan-in, a Gemini coordinator, a question-answering router and an explicit trace, with deterministic fall-backs so that the demonstration never fails because of a network problem.
+  \item A \textbf{Streamlit application} and this documentation, including all the screenshots and the limits of the approach.
+\end{itemize}
+
+\section{Scope and assumptions}
+Several assumptions frame what the system can claim. They are repeated where they matter.
+
+\begin{itemize}
+  \item The data are historical (2020--2023). The system is a \emph{replay} tool: given a past date it shows what the three agents would have said. It is not connected to live feeds.
+  \item Tweets are available only in four collection windows between April 2020 and June 2021. Outside them the symptom signal is imputed and flagged as such.
+  \item The recommendation of the decision tree reproduces what governments actually did in comparable situations. It is not a normative or medical recommendation.
+  \item All text produced by the language model is derived from the numeric reports of the agents; the model is instructed not to introduce numbers of its own.
+\end{itemize}
+
+\section{Organisation of the report}
+Chapter~\ref{ch:background} reviews the background: epidemic forecasting, digital epidemiology, the LSTM, the Transformer, decision trees, weak
+supervision and LLM-based agents. Chapter~\ref{ch:data} describes the datasets and the problems we found in them. Chapter~\ref{ch:methods}
+presents the three models. Chapter~\ref{ch:arch} explains the multi-agent architecture. Chapter~\ref{ch:impl} covers the implementation
+and the training pipeline on Kaggle. Chapter~\ref{ch:walkthrough} is a screenshot-driven walkthrough of the running application.
+Chapter~\ref{ch:results} presents the quantitative evaluation, Chapter~\ref{ch:limits} discusses the limitations and risks, and
+Chapter~\ref{ch:conclusion} concludes. The appendices contain the labelling rules, the hand-written test set, the full tree rules, the
+prompts and a reproduction guide.

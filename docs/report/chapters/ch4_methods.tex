@@ -1,0 +1,216 @@
+\chapter{Methods: the Three Models}
+\label{ch:methods}
+
+This chapter describes how each of the three models was designed and trained. All training code lives in the three notebooks
+(repository \code{notebooks/}; see Appendix~\ref{app:repro}), is executed on Kaggle and writes its outputs (weights, configuration, predictions) to the notebook working
+directory from which they are downloaded.
+
+\section{Agent LSTM: forecasting hospital admissions}
+\subsection{Problem formulation}
+\label{sec:lstm-formulation}
+Let $a_c(s)$ be the weekly admissions per million of country $c$ on day $s$. Predicting the level $a_c(t+14)$ directly invites the
+model to copy $a_c(t)$, which already gives a good score on a smooth series. We therefore ask the network to predict the
+\emph{variation on a logarithmic scale},
+\begin{equation}
+  y_{c,t} = \log\!\bigl(1 + a_c(t+14)\bigr) - \log\!\bigl(1 + a_c(t)\bigr),
+\end{equation}
+so that a perfect ``no change'' prediction is $y=0$. The forecast in admissions per million is then recovered as
+$\hat a_c(t+14) = \exp\bigl(\log(1+a_c(t)) + \hat y\bigr) - 1$ and the growth rate as $g = \hat a_c(t+14)/a_c(t) - 1$ (replaced by
+$\hat y$ when $a_c(t) < 0.5$, to avoid absurd ratios at very low levels).
+
+\subsection{Inputs and windows}
+At each day $t$ the input is a window of the last $L = 28$ days with three features per day:
+\begin{enumerate}
+  \item $\log(1 + a_c(s))$, the log admissions;
+  \item $\log(1 + n_c(s))$, the log smoothed case rate per million;
+  \item $v_c(s)/100$, the share of the population fully vaccinated.
+\end{enumerate}
+The stringency index is deliberately \emph{not} an input of the LSTM, because it is the target of the decision tree and using it
+would leak the answer downstream. Windows are built inside each continuous block of the series, so that no window contains an
+interpolated gap longer than seven days.
+
+\subsection{Chronological split}
+Random splits would leak information, since neighbouring windows overlap by 27 of 28 days. We split by the \emph{target date}:
+\begin{itemize}
+  \item \textbf{training}: target date up to 31 December 2021 (8\,059 windows);
+  \item \textbf{validation}: 1 January to 30 June 2022 (2\,715 windows), used for early stopping;
+  \item \textbf{test}: from 1 July 2022 (5\,171 windows), never used for any decision.
+\end{itemize}
+
+\subsection{Architecture and training}
+The network (Table~\ref{tab:lstm-hp}) stacks two LSTM layers of 64 units with dropout $0.2$ between them and a small head
+(64 $\rightarrow$ 32 $\rightarrow$ 1) applied to the last hidden state. It has 53\,057 parameters, which is deliberately small given the
+size of the data. Training minimises the Huber loss with $\delta = 0.3$ using Adam; gradients are clipped to norm 1. Early stopping
+with a patience of 8 epochs retained the epoch with the best validation error (epoch 16 of 24 run, validation MAE $0.2356$).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Hyper-parameters of the LSTM agent.}\label{tab:lstm-hp}
+\begin{tabular}{ll}
+\toprule
+\textbf{Hyper-parameter} & \textbf{Value} \\
+\midrule
+Window length / horizon & 28 days / 14 days \\
+Features per day & 3 (log admissions, log cases, vaccination share) \\
+LSTM layers $\times$ hidden units & $2 \times 64$, dropout $0.2$ \\
+Head & Linear(64, 32) -- ReLU -- Linear(32, 1) \\
+Loss & Huber, $\delta = 0.3$ \\
+Optimiser & Adam, learning rate $10^{-3}$, weight decay $10^{-5}$ \\
+Batch size / max epochs / patience & 256 / 40 / 8 \\
+Gradient clipping & norm 1.0 \\
+Parameters & 53\,057 \\
+Hardware & Kaggle GPU notebook \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{From forecast to risk level}
+\label{sec:risk-levels}
+The numeric forecast is turned into an ordinal \emph{risk level} that the other agents and the user can read at a glance. The level combines
+\emph{how high} admissions are expected to be and \emph{where they are heading}. Three thresholds are the 50th, 80th and
+95th percentiles of all admissions values of the training panel ($q_{50} = 58.0$, $q_{80} = 129.4$, $q_{95} = 265.5$ admissions per
+million per week). The base level is the number of thresholds that the forecast reaches; it is then raised by one if the predicted
+growth exceeds $+15\%$ and lowered by one if it is below $-15\%$, and clipped to $[0,3]$:
+\begin{equation}
+  r = \mathrm{clip}\Bigl(\sum_{j \in \{50,80,95\}} \mathbf{1}[\hat a \ge q_j] + \mathbf{1}[g > 0.15] - \mathbf{1}[g < -0.15],\; 0,\; 3\Bigr).
+\end{equation}
+The four levels are named low, moderate, high and critical. Over the whole panel they occur 6\,285, 5\,269, 2\,841 and
+1\,550 times respectively.
+
+\section{Agent Transformer: symptom signals in tweets}
+\subsection{Weak labels}
+The labelling function marks a tweet as a \textbf{positive} (``the author describes their own symptoms'') when all of the following hold:
+\begin{enumerate}
+  \item it contains a term of the symptom lexicon (fever, cough, loss of smell or taste, shortness of breath, headache, chills, body aches,
+        fatigue, runny nose, sneezing, nausea, dizziness, \dots; full list in Appendix~\ref{app:lexicon});
+  \item a first-person singular pronoun (\emph{I, I'm, I've, my, me, myself}) occurs within five words before, or three words after,
+        the symptom term;
+  \item it is not a retweet and contains no advice or reporting phrase (\emph{if you}, \emph{symptoms of}, \emph{people with},
+        \emph{according to}, \emph{study}, \dots).
+\end{enumerate}
+Only \textbf{202} of the 500\,574 tweets (0.04\%) satisfy these rules. The scarcity is itself a finding: in hashtag-filtered collections,
+first-hand symptom reports are very rare compared with news and commentary.
+
+\subsection{Three kinds of negatives}
+\label{sec:tr-failure}
+Our first training set used two kinds of negatives: tweets that mention symptoms without a first-person form (news, advice) and
+random tweets without symptoms. The resulting model scored well on its own validation data but, when we inspected the tweets it
+flagged on the full corpus, only about 3 of 18 were genuine symptom reports. The others were first-person tweets about COVID without any
+symptom (``\emph{When I worry about \#CoronavirusOutbreak I don't fear for myself\dots}''). The model had learned the shortcut
+\emph{``someone talks about themselves and the virus''} because the training set contained almost no such counter-examples.
+
+The fix was to add a third kind of negative, \textbf{first-person tweets with no symptom term}, and to enlarge the hand-written test accordingly. The final
+training set (Table~\ref{tab:tr-data}) contains 2\,424 tweets, with a positive-to-negative ratio of about $1:11$ before oversampling.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Composition of the training corpus of the Transformer agent.}\label{tab:tr-data}
+\begin{tabular}{p{7.0cm}rp{4.0cm}}
+\toprule
+\textbf{Class} & \textbf{Tweets} & \textbf{Example} \\
+\midrule
+Positive: first-person symptom report & 202 & ``I woke up with a fever and a terrible cough'' \\
+Negative: symptom mentioned, not experienced & 808 & ``Common symptoms of coronavirus include fever'' \\
+Negative: first-person, no symptom & 1\,010 & ``I just bought three packs of masks'' \\
+Negative: other COVID tweets & 404 & ``Stock markets fall again\dots'' \\
+\midrule
+\textbf{Total} & \textbf{2\,424} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Fine-tuning}
+The corpus is split at random into 80\% training, 10\% validation and 10\% test (242 tweets each for the last two). In the training
+split the positives are \textbf{oversampled three times} (1\,940 tweets before oversampling, 2\,248 after) to counter the imbalance. We fine-tune
+\code{distilbert-base-uncased} for binary classification for three epochs with AdamW (learning rate $3\times10^{-5}$, weight decay
+$0.01$, linear schedule with 6\% warm-up), batch size 64 and maximum sequence length 64 tokens, using mixed precision on the GPU. One
+epoch takes between 4 and 6 seconds on the Kaggle GPU, which is why the signal can be recomputed in minutes
+(Table~\ref{tab:tr-hp}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Hyper-parameters of the Transformer agent.}\label{tab:tr-hp}
+\begin{tabular}{ll}
+\toprule
+\textbf{Hyper-parameter} & \textbf{Value} \\
+\midrule
+Base model & \code{distilbert-base-uncased} (6 layers) with a 2-class head \\
+Max length / batch size / epochs & 64 tokens / 64 / 3 \\
+Optimiser & AdamW, lr $3\times10^{-5}$, weight decay $0.01$ \\
+Schedule & Linear decay, 6\% warm-up \\
+Precision & Mixed (fp16 autocast) \\
+Decision threshold & Probability $>0.5$ \\
+Training tweets (after oversampling $\times3$ of positives) & 2\,248 \\
+Saved format & fp16 \code{safetensors}, 134 MB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Daily signal}
+Every English tweet (up to 4\,000 per day, 409\,834 tweets in total) is scored in 151 seconds. The daily signal is the fraction of tweets whose
+probability exceeds $0.5$. A seven-day moving average is computed \emph{inside each continuous window}, so that averages never
+bridge a collection gap, and days with fewer than 200 scored tweets are dropped. Figure~\ref{fig:signal} shows the resulting signal
+in the four usable windows.
+
+\fig[0.9\linewidth]{symptom_signal.png}{Seven-day symptom signal in the four windows of the main collection. Values are very small (about 0.15--0.28\% of tweets), so the signal is informative mainly through its relative variation.}{fig:signal}
+
+\subsection{Evaluation protocol}
+Two test sets are used. The \textbf{weak test} (242 tweets) measures agreement with the labelling function. The \textbf{manual test}
+(50 hand-written tweets: 20 symptom reports, including paraphrases such as ``I can't taste my coffee anymore'', and 30 negatives, including ten first-person
+tweets with no symptom) measures whether the model learned something beyond the lexicon. Results are in Chapter~\ref{ch:results}.
+
+\section{Agent Decision: recommending barrier measures}
+\subsection{Features and target}
+\label{sec:tree-selection}
+The decision agent receives the reports of the two other agents plus vaccination coverage and predicts the measure level of
+Table~\ref{tab:levels}. The six input features are listed in Table~\ref{tab:tree-feat}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Input features of the decision tree and their origin.}\label{tab:tree-feat}
+\begin{tabular}{llp{6.6cm}}
+\toprule
+\textbf{Feature} & \textbf{Producer} & \textbf{Meaning} \\
+\midrule
+\code{forecast\_pm\_14d} & LSTM agent & Forecast admissions per million at $t+14$ \\
+\code{adm\_pm} & LSTM agent & Current admissions per million \\
+\code{growth\_14d} & LSTM agent & Predicted relative change over 14 days \\
+\code{risk\_level} & LSTM agent & Ordinal risk 0--3 (Section~\ref{sec:risk-levels}) \\
+\code{symptom\_share\_7d} & Transformer agent & Seven-day share of symptom tweets \\
+\code{vax\_pct} & Data & Percentage of population fully vaccinated \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The training table is the inner join of the LSTM predictions, the daily symptom signal and the stringency index. It contains 1\,763
+country-days from 14 countries between 24 April 2020 and 27 June 2021. The decision tree is thus trained on the \emph{in-sample} predictions of the LSTM
+for those dates (the LSTM was trained on data up to 2021), which is a limitation we discuss in Chapter~\ref{ch:limits}.
+
+\subsection{Model selection and evaluation}
+To measure whether the tree transfers to new countries we split \emph{by country}: 70\% of the countries (1\,157 rows) for training and 30\%
+(606 rows) for testing, using a grouped shuffle split. The maximum depth is selected by five-fold \emph{grouped} cross-validation
+(folds never share a country) on macro-$F_1$, which is appropriate for imbalanced classes; the minimum leaf size is 30 and the class
+weights are balanced. Cross-validated macro-$F_1$ grows monotonically with depth
+(Table~\ref{tab:tree-cv}), so depth 6 is selected. The final model is refit on all rows and exported together with its rules.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Grouped cross-validation of the decision tree depth (macro-$F_1$, mean $\pm$ standard deviation over five folds).}\label{tab:tree-cv}
+\begin{tabular}{cc}
+\toprule
+\textbf{Maximum depth} & \textbf{Macro-$F_1$} \\
+\midrule
+2 & $0.186 \pm 0.041$ \\
+3 & $0.229 \pm 0.082$ \\
+4 & $0.291 \pm 0.107$ \\
+5 & $0.365 \pm 0.155$ \\
+6 & $0.430 \pm 0.094$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Explainability}
+For any input, the agent extracts from the fitted tree the sequence of tests along the decision path (for instance
+\code{vax\_pct = 0 <= 54.2}, \code{growth\_14d = -0.499 <= 0.221}) and returns it together with the class probabilities, the
+feature importances and a caveat stating how much of the decision is driven by vaccination coverage versus the Twitter signal. These elements are shown in the
+application (Chapter~\ref{ch:walkthrough}) and passed to the language model so that it can explain a recommendation faithfully.

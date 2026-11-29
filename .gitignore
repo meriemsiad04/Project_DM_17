@@ -12,3 +12,14 @@ __pycache__/
 .env
 # logs Kaggle
 *.log
+# LaTeX build artefacts and uncropped screenshots
+docs/report/*.aux
+docs/report/*.log
+docs/report/*.toc
+docs/report/*.out
+docs/report/*.bbl
+docs/report/*.blg
+docs/report/main.pdf
+docs/report/screenshots/raw/
+docs/report/*.lof
+docs/report/*.lot

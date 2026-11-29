@@ -1,0 +1,186 @@
+\chapter{Multi-Agent Architecture}
+\label{ch:arch}
+
+\section{Design principles}
+The architecture follows the reference diagram supplied with the project: two specialist agents that each look at one kind of evidence,
+a decision agent that merges their reports, and a coordinator that turns the decision into outputs for humans. Five principles guided the design.
+
+\begin{enumerate}
+  \item \textbf{One responsibility per agent.} The LSTM agent only reads time series; the Transformer agent only reads text; the decision agent
+        only reads reports. No agent calls the language model.
+  \item \textbf{Typed reports as the only interface.} Agents communicate through JSON-serialisable reports (\emph{LSTMReport},
+        \emph{SignalReport}, \emph{DecisionReport}), so each agent can be tested and replaced independently.
+  \item \textbf{Numbers come from models, words come from the language model.} The coordinator receives the reports and is instructed to use
+        no figure that is not in them.
+  \item \textbf{Everything is traceable.} Every agent appends a trace record (name, time, duration, input summary, output summary), and the
+        interface shows these records.
+  \item \textbf{Graceful degradation.} Each failure mode (no tweets for the date, no admissions data, no Gemini key, model timeout) has a defined
+        fall-back that keeps the pipeline running and says so in the output.
+\end{enumerate}
+
+\section{The analysis graph}
+Figure~\ref{fig:arch} shows the architecture. Reading from left to right: the two data sources feed the two specialist agents, which run \emph{in parallel};
+the decision agent starts only once both reports are available; the coordinator receives the final decision report together with the detailed reports of the two specialists (dashed edges
+in the figure, used for explanations) and produces three outputs.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+ box/.style={draw=accent!70, fill=boxbg, rounded corners=3pt, align=center, minimum height=9mm, font=\small, inner sep=4pt},
+ agent/.style={draw=accent2!85, fill=yellow!14, rounded corners=3pt, align=center, minimum width=3.4cm, minimum height=14mm, font=\small},
+ arr/.style={-{Stealth[length=2.4mm]}, thick},
+ dsh/.style={-{Stealth[length=2.2mm]}, dashed, gray!80, thick},
+ lab/.style={font=\scriptsize, fill=white, inner sep=1.5pt, align=center}]
+\node[box] (series) {Country series\\ admissions, cases,\\ vaccination};
+\node[box, below=16mm of series] (tweets) {Tweets\\ (text + date)};
+\node[agent, right=13mm of series] (lstm) {\textbf{Agent LSTM}\\ {\scriptsize 28 days $\rightarrow$ +14 days}\\ {\scriptsize risk level}};
+\node[agent, right=13mm of tweets] (tr) {\textbf{Agent Transformer}\\ {\scriptsize DistilBERT}\\ {\scriptsize symptom signal}};
+\node[agent, right=30mm of $(lstm)!0.5!(tr)$] (dec) {\textbf{Agent Decision}\\ {\scriptsize decision tree}\\ {\scriptsize measure level 0--3}};
+\node[agent, fill=blue!8, draw=accent, right=26mm of dec] (coord) {\textbf{Coordinator}\\ {\scriptsize Gemini}\\ {\scriptsize briefing + Q\&A routing}};
+\node[box, right=14mm of coord, yshift=17mm] (o1) {Trace of agent\\ activity};
+\node[box, right=14mm of coord] (o2) {Briefing for\\ decision makers};
+\node[box, right=14mm of coord, yshift=-17mm] (o3) {Neutral message\\ for the public};
+\draw[arr] (series) -- (lstm);
+\draw[arr] (tweets) -- (tr);
+\draw[arr] (lstm.east) -- node[lab,pos=0.55]{LSTMReport\\(risk)} (dec.north west);
+\draw[arr] (tr.east) -- node[lab,pos=0.55]{SignalReport\\(signal)} (dec.south west);
+\draw[arr] (dec) -- node[lab]{DecisionReport\\(final decision)} (coord);
+\draw[dsh] (lstm.north) to[out=50,in=125] node[lab,pos=0.5]{admission details (explanation)} (coord.north);
+\draw[dsh] (tr.south) to[out=-50,in=-125] node[lab,pos=0.5]{tweet details (explanation)} (coord.south);
+\draw[arr] (coord.east) -- (o1.west);
+\draw[arr] (coord.east) -- (o2.west);
+\draw[arr] (coord.east) -- (o3.west);
+\end{tikzpicture}}
+\caption{Architecture of the multi-agent system. Solid arrows are data flow; dashed arrows carry the detailed reports used by the coordinator to explain a decision.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Shared state}
+LangGraph passes a shared \emph{state} dictionary to every node. Our state (Table~\ref{tab:state}) contains the request, the three reports,
+the two text outputs and a \code{trace} list. The \code{trace} field uses an \emph{additive reducer}: when two parallel nodes both return
+trace entries in the same step, LangGraph concatenates them instead of letting one overwrite the other. Without this reducer the parallel
+execution of the two specialists would lose one of the two trace records.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Fields of the analysis state.}\label{tab:state}
+\begin{tabular}{lll}
+\toprule
+\textbf{Field} & \textbf{Written by} & \textbf{Content} \\
+\midrule
+\code{country}, \code{as\_of}, \code{tweet\_mode}, \code{manual\_tweets} & caller & Request: country, date, source of tweets, pasted tweets \\
+\code{lstm\_report} & Agent LSTM & Current and forecast admissions, growth, risk level, 120-day history \\
+\code{signal\_report} & Agent Transformer & Mode, tweet count, 7-day share, level, top tweets, imputation flag \\
+\code{decision\_report} & Agent Decision & Level, label, probabilities, features, path, importances, caveat \\
+\code{briefing}, \code{public\_message} & Coordinator & Texts for decision makers and for the public \\
+\code{trace} (additive) & every node & One record per node: agent, time, duration, input, output, LLM flag \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Graph definition}
+The graph has four nodes and five edges. The two edges leaving the start node create the parallel branches, and the
+\emph{list form} of \code{add\_edge} declares a join: the decision node runs once, after \emph{both} predecessors have finished. The code is
+reproduced in Listing~\ref{lst:graph}.
+
+\lstinputlisting[language=Python,firstline=13,lastline=32,caption={Construction of the analysis graph (\code{epi\_agents/graph.py}).},label={lst:graph}]{listings/graph.py}
+
+\subsection{Agent LSTM}
+The node loads the trained network (cached after the first call), selects the last 28 days of the country up to the requested date, checks that
+the data are recent enough (the last observation must be at most seven days before the date), runs the forward pass and computes the
+forecast, growth and risk level as described in Section~\ref{sec:risk-levels}. It returns the report together with the last 120 days of
+admissions for the chart. If the data are missing the report has the status \code{indisponible} with a reason, and downstream agents react to it.
+
+\subsection{Agent Transformer}
+The node has two modes. In \textbf{historical mode} it finds the most recent daily signal at most three days before the requested date, reads the
+seven-day share and maps it to a level (low, medium, high) using the 33rd and 66th percentiles of the historical signal. To keep the Transformer
+genuinely in the loop it also \emph{re-scores live} up to 280 tweets of the preceding week with DistilBERT, returning a live-check share and the
+tweets classified as symptom reports. In \textbf{manual mode} the user pastes tweets; the model scores them, the share is capped at the
+maximum of the historical signal and the report states that this share is not comparable to the historical series.
+
+\subsection{Agent Decision}
+The node assembles the six features, calls the tree for the class and the probabilities, extracts the decision path and the importances, and adds the caveat that
+quantifies how much of the decision rests on vaccination coverage versus the Twitter signal. If the LSTM report is unavailable it
+returns an unavailable report instead of guessing.
+
+\section{The coordinator}
+The coordinator makes two calls to Gemini \cite{gemini2023} with the same JSON payload of reports (the 120-day history and the raw tweets are removed to keep the
+prompt short) and two system prompts (Appendix~\ref{app:prompts}):
+
+\begin{itemize}
+  \item the \textbf{briefing prompt} requests five sections (situation, forecast, weak signals, recommended measures, limits) in at most 180 words, forbids invented numbers, asks the
+        model to say when the signal is imputed, and requires the statement that the recommendation reproduces historical responses and is not medical advice;
+  \item the \textbf{public-message prompt} requests at most three neutral, non-alarmist sentences without jargon.
+\end{itemize}
+
+Both prompts are written in French because the interface targets French-speaking users. The system prompts also apply to the question-answering chain, so a question asked in English is
+still answered in French (an example appears in Chapter~\ref{ch:walkthrough}); we kept this behaviour because the output language is then predictable for the audience.
+
+\section{Question answering with routing}
+After an analysis the user can ask questions. A second LangGraph, shown in Figure~\ref{fig:qa-graph}, handles them in three steps: a
+\textbf{router} classifies the question as concerning the LSTM, the symptom signal, the decision or the general situation; a \textbf{context node} selects the
+relevant part of the state (for instance the decision report and the tree rules for ``why this level?''); and an \textbf{answer node} calls Gemini with that context only.
+This is the ``routing of Q\&A'' of the reference architecture, and it limits both cost and hallucination, because the model never sees information that is not relevant to the question.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.95\linewidth}{!}{%
+\begin{tikzpicture}[
+ box/.style={draw=accent!70, fill=boxbg, rounded corners=3pt, align=center, minimum height=8mm, font=\small, inner sep=4pt},
+ ctx/.style={draw=accent2!85, fill=yellow!14, rounded corners=3pt, align=center, minimum width=3.2cm, minimum height=8mm, font=\small},
+ arr/.style={-{Stealth[length=2.4mm]}, thick}]
+\node[box] (q) {Question\\+ history};
+\node[box, right=10mm of q] (router) {\textbf{Router}\\ {\scriptsize Gemini, keyword fall-back}};
+\node[ctx, right=18mm of router, yshift=14mm] (c2) {context: signal};
+\node[ctx, above=3mm of c2] (c1) {context: LSTM};
+\node[ctx, below=3mm of c2] (c3) {context: decision};
+\node[ctx, below=3mm of c3] (c4) {context: general};
+\node[box, right=18mm of c2, yshift=-12mm] (ans) {\textbf{Answer}\\ {\scriptsize Gemini + context}};
+\node[box, right=10mm of ans] (out) {Answer\\ + routed topic\\ + trace};
+\draw[arr] (q) -- (router);
+\foreach \c in {c1,c2,c3,c4}{\draw[arr] (router.east) -- (\c.west); \draw[arr] (\c.east) -- (ans.west);}
+\draw[arr] (ans) -- (out);
+\end{tikzpicture}}
+\caption{Question-answering graph: a conditional edge sends the question to exactly one context node.}
+\label{fig:qa-graph}
+\end{figure}
+
+If no Gemini key is available the router falls back to a keyword classifier (for example the words ``tweet'' or ``symptom'' route to the signal context) and the answer node
+returns the retrieved context, so that the Q\&A tab still works offline.
+
+\section{Traceability}
+Each node records a trace entry: the time of execution, the duration in milliseconds, a short summary of its inputs and outputs, and whether the language model
+actually answered (a Boolean) together with the error message if it did not. The Q\&A graph appends its own entries. In a representative offline run the three specialist agents took
+109\,ms (LSTM), 490\,ms (decision) and 6.7\,s (Transformer, dominated by the one-off loading of DistilBERT), and a full analysis with live Gemini calls took about 9\,s.
+The trace is displayed as a table with expandable JSON details (Section~\ref{sec:wk-trace}).
+
+\section{Robustness and fall-backs}
+\label{sec:imputation}
+Table~\ref{tab:fallbacks} lists the failure modes handled by the system.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Failure modes and the system's response.}\label{tab:fallbacks}
+\begin{tabular}{p{4.2cm}p{9.0cm}}
+\toprule
+\textbf{Situation} & \textbf{Behaviour} \\
+\midrule
+No tweets near the date & The signal is set to the historical median, the level to ``medium'', \code{imputed=true}; the briefing and the interface say so. \\
+Fewer than 28 days of admissions & The LSTM report is ``unavailable'' with a reason; the decision agent returns unavailable; the interface explains. \\
+No Gemini key & Briefing and public message are generated from templates; the interface states that the texts were produced offline. \\
+Gemini error or timeout & Same template fall-back, the error message is kept in the trace; retries are limited (one retry, 30\,s timeout) so the demonstration cannot freeze. \\
+Tweets pasted by the user & Live scoring; share capped at the historical maximum and flagged as not comparable. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Choosing a Gemini model: a practical lesson}
+\label{sec:gemini-lesson}
+The coordinator initially used \code{gemini-2.5-flash}. At integration time the API answered with a 404 error: the model ``is no longer
+available to new users''. Four candidates were then probed with the same short request. The alias \code{gemini-flash-latest} answered
+HTTP 503 (high demand); \code{gemini-3.5-flash} worked but exceeded the 30-second deadline on longer requests (HTTP 504 inside the pipeline);
+\code{gemini-3.1-flash-lite} answered in about 0.5\,s and completed every call of the pipeline. We adopted it as default and made the model
+name configurable through the environment variable \code{GEMINI\_MODEL}. The lesson is architectural: the language model is a replaceable, failure-prone
+dependency and must sit behind a narrow interface (our \code{ask} function) with a deterministic fall-back, which is what allowed us to develop and test
+the whole system before the API key was available.

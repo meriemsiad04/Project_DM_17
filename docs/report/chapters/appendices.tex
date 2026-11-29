@@ -1,0 +1,45 @@
+\chapter{Appendices}
+\label{app:all}
+
+\section{Weak-labelling rules}
+\label{app:lexicon}
+The labelling function of the Transformer agent (Section~\ref{sec:tr-failure}) uses four regular expressions, reproduced from the notebook (non-ASCII characters transliterated for printing).
+\code{SYM} is the symptom lexicon, \code{FP} the first-person singular pronouns, \code{PROX} the proximity constraint and \code{ADVICE} the exclusion list. The ``first-person, no symptom'' negatives are the tweets
+for which \code{FP\_ANY} matches and \code{SYMPTOM} does not; the ``symptom not experienced'' negatives match \code{SYMPTOM} but not the positive rule.
+
+\lstinputlisting[language=Python,firstline=81,lastline=94,basicstyle=\ttfamily\tiny,caption={Weak-labelling rules (\code{notebooks/02\_transformer\_symptoms.py}).}]{listings/nb02_transformer.py}
+
+\section{Hand-written test set}
+\label{app:testset}
+Items 1--20 are first-hand symptom reports, including paraphrases that avoid the lexicon; items 21--40 are news, advice, jokes and statistics; items 41--50 are first-person tweets without any symptom, added after the failure of Section~\ref{sec:tr-failure}.
+
+{\scriptsize\setstretch{1.0}\setlength{\tabcolsep}{3pt}
+\input{chapters/testset_table}}
+
+\section{Complete decision-tree rules}
+\label{app:rules}
+Rules of the final tree (depth 6), exported by \code{export\_text} (file \code{models/tree/decision\_tree\_rules.txt}). Classes are measure levels 0--3 (Table~\ref{tab:levels}).
+
+\lstinputlisting[basicstyle=\ttfamily\fontsize{6}{7}\selectfont,numbers=none,caption={Rules of the decision tree.}]{listings/tree_rules.txt}
+
+\section{Prompts of the coordinator}
+\label{app:prompts}
+The two system prompts as used by the application (French; accents removed for printing). The first asks for a briefing in five sections of at most 180 words, based only on the JSON reports, with no invented figure and an explicit statement that the recommendation reproduces historical responses and is not medical advice; the second asks for a neutral, non-alarmist public message of at most three sentences.
+
+\lstinputlisting[language=Python,firstline=150,lastline=157,basicstyle=\ttfamily\tiny,caption={System prompts of the coordinator (\code{epi\_agents/agents.py}).}]{listings/agents.py}
+
+\section{Reproduction guide}
+\label{app:repro}
+Complete source code: \url{\RepoURL} (agents in \code{epi\_agents/}, interface in \code{app/}).
+
+\begin{lstlisting}[language=bash,numbers=none,basicstyle=\ttfamily\scriptsize,frame=single]
+pip install -r requirements.txt && git lfs install && git lfs pull
+export KAGGLE_API_TOKEN=...
+python tools/build_kaggle.py                                   # .py -> .ipynb + kernel-metadata.json
+kaggle kernels push -p kaggle/epi-agent-lstm-admissions
+kaggle kernels push -p kaggle/epi-agent-transformer-symptoms   # internet ON (downloads DistilBERT)
+kaggle kernels push -p kaggle/epi-agent-decision-tree          # consumes the two outputs above
+kaggle kernels output <user>/<notebook> -p models/<lstm|transformer|tree>
+python tools/prepare_app_data.py && export GEMINI_API_KEY=... && streamlit run app/streamlit_app.py
+cd docs/report && python make_figures.py && pdflatex main && bibtex main && pdflatex main && pdflatex main
+\end{lstlisting}
