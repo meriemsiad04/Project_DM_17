@@ -12,7 +12,7 @@
 # - *négatif difficile* = symptôme mentionné mais non vécu (actualités, conseils, retweets) ;
 # - *négatif simple* = tweets sans symptôme.
 #
-# ⚠️ Les scores mesurés sur ces labels faibles prouvent que le modèle **reproduit** la règle ; pour mesurer la
+# Les scores mesurés sur ces labels faibles prouvent que le modèle **reproduit** la règle ; pour mesurer la
 # généralisation, on ajoute un **mini jeu de test écrit à la main** avec des paraphrases (sans mots du lexique).
 #
 # **Données** : `arunavakrchakraborty/covid19-twitter-dataset` (Apr-Jun 2020, Aug-Oct 2020, Apr-Jun 2021)

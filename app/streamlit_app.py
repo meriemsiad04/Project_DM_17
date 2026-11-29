@@ -16,7 +16,7 @@ from epi_agents.config import GEMINI_MODEL, MEASURE_LABELS, MODELS
 from epi_agents.llm import get_llm
 from epi_agents.models import load_lstm, load_transformer, load_tree
 
-st.set_page_config(page_title="Veille épidémique multi-agents", page_icon="🦠", layout="wide")
+st.set_page_config(page_title="Veille épidémique multi-agents", layout="wide")
 
 LEVEL_COLORS = {0: "#2e9e5b", 1: "#e0b400", 2: "#e67e22", 3: "#c0392b"}
 RISK_COLORS = {"faible": "#2e9e5b", "modéré": "#e0b400", "élevé": "#e67e22", "critique": "#c0392b"}
@@ -48,7 +48,7 @@ def check_models():
 
 
 # ----------------------------------------------------------------------------------------------- barre latérale
-st.sidebar.title("⚙️ Paramètres")
+st.sidebar.title("Paramètres")
 key = st.sidebar.text_input("Clé API Gemini", type="password", value=os.environ.get("GEMINI_API_KEY", "") or _secret_key(),
                             help="Sans clé, l'application fonctionne en mode hors-ligne (textes générés par gabarits).")
 llm = get_llm_cached(key)
@@ -70,7 +70,7 @@ manual = []
 if mode.startswith("Tweets"):
     txt = st.sidebar.text_area("Un tweet par ligne", height=160, placeholder="I woke up with a fever and a bad cough...\nWHO announces new measures...")
     manual = [l for l in txt.split("\n") if l.strip()]
-run = st.sidebar.button("▶ Lancer l'analyse multi-agents", type="primary", use_container_width=True)
+run = st.sidebar.button("Lancer l'analyse multi-agents", type="primary", use_container_width=True)
 
 if run:
     with st.spinner("Les agents travaillent (LSTM ‖ Transformer → Décision → Coordinateur)…"):
@@ -79,10 +79,10 @@ if run:
         st.session_state["qa_trace"] = []
 
 # ----------------------------------------------------------------------------------------------- en-tête
-st.title("🦠 Veille épidémique — système multi-agents")
+st.title("Veille épidémique — système multi-agents")
 st.caption("Projet 17 · Modélisation & Réponse aux Épidémies Virales — LSTM · Transformer · Arbre de décision · LangGraph · Gemini")
 
-tabs = st.tabs(["📋 Briefing", "📈 Agent LSTM", "💬 Agent Transformer", "🌳 Agent Décision", "🔍 Traçabilité", "❓ Questions-réponses", "🏗️ Architecture"])
+tabs = st.tabs(["Briefing", "Agent LSTM", "Agent Transformer", "Agent Décision", "Traçabilité", "Questions-réponses", "Architecture"])
 A = st.session_state.get("analysis")
 
 with tabs[6]:
@@ -146,7 +146,7 @@ with tabs[0]:
             st.caption(f"Niveau {DEC['level']} — {DEC['label']}")
     if not any(t["llm"] for t in A["trace"] if t["agent"].startswith("Coordinateur")):
         note = next((t["note"] for t in A["trace"] if t["agent"].startswith("Coordinateur") and t["note"]), None)
-        st.caption(f"ℹ️ Textes générés en mode hors-ligne ({note}).")
+        st.caption(f"Textes générés en mode hors-ligne ({note}).")
 
 # ----------------------------------------------------------------------------------------------- LSTM
 with tabs[1]:
@@ -193,7 +193,7 @@ with tabs[2]:
     if S.get("top_tweets"):
         st.markdown("**Tweets classés « symptôme personnel »** (texte anonymisé)")
         st.dataframe(pd.DataFrame(S["top_tweets"]).rename(columns={"text": "Tweet", "prob": "Probabilité"}), use_container_width=True, hide_index=True)
-    st.caption("⚠️ Entraîné sur des labels faibles (lexique de symptômes + première personne) : le signal mesure une tendance, pas des diagnostics.")
+    st.caption("Entraîné sur des labels faibles (lexique de symptômes + première personne) : le signal mesure une tendance, pas des diagnostics.")
 
 # ----------------------------------------------------------------------------------------------- Décision
 with tabs[3]:
